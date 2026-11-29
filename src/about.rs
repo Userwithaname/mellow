@@ -29,7 +29,7 @@ pub fn show_about_dialog(parent: &impl IsA<gtk::Widget>) {
         .release_notes_version(APP_VERSION)
         .version(APP_VERSION)
         .website(APP_URL)
-        .issue_url([APP_URL, "/issues/"].concat())
+        .issue_url([APP_URL, "/issues"].concat())
         .build();
     about.present(Some(parent));
 }
