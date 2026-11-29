@@ -1,4 +1,5 @@
 use adw::{prelude::*, subclass::prelude::*};
+use core::sync::atomic::Ordering;
 use gdk::{DragAction, FileList};
 use gio::Settings;
 use glib::Object;
@@ -6,7 +7,7 @@ use gtk::{Orientation, gdk, gio, glib};
 use std::time::Instant;
 
 use crate::excuses::EXP_INIT;
-use crate::library::{LibraryRequest, library_tx};
+use crate::library::{LibraryRequest, library_tx, song};
 use crate::player::PlayerRequest;
 use crate::ui::{Application, UpdateUI, actions::WindowActions};
 use crate::util::serialize_list;
@@ -113,6 +114,11 @@ impl Window {
         settings.set_enum("color-scheme", settings_page.color_scheme().cast_signed())?;
         settings.set_string("directories", &serialize_list(&settings_page.directories()))?;
 
+        settings.set_boolean(
+            "thumbnail-caching",
+            song::ENABLE_THUMBNAIL_CACHE.load(Ordering::Relaxed),
+        )?;
+
         settings.set_string(
             "songs-sort",
             imp.songs_page.get_sort_config().ordering.to_str(),
@@ -151,6 +157,9 @@ impl Window {
         settings_page.set_remember_time(settings.boolean("remember-time"));
         settings_page.set_adaptive_colors(settings.boolean("adaptive-colors"));
         settings_page.set_color_scheme(settings.enum_("color-scheme").cast_unsigned());
+
+        song::ENABLE_THUMBNAIL_CACHE
+            .store(settings.boolean("thumbnail-caching"), Ordering::Relaxed);
 
         let songs_sort = settings.string("songs-sort");
         let albums_sort = settings.string("albums-sort");

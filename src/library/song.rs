@@ -1,4 +1,5 @@
 use core::error::Error;
+use core::sync::atomic::{AtomicBool, Ordering};
 use gdk::{gdk_pixbuf::Pixbuf, prelude::*};
 use gtk::{gdk, gio, glib};
 use std::fs;
@@ -23,6 +24,8 @@ use crate::util::fs::{cache_dir, write_file_create_dir_all};
 use crate::util::hint::cold;
 use crate::util::sequential_tasks::sequential_tasks;
 use crate::util::{deserialize, deserialize_list, serialize, serialize_list};
+
+pub static ENABLE_THUMBNAIL_CACHE: AtomicBool = AtomicBool::new(false);
 
 pub struct Song {
     album: Mutex<Option<SharedAlbum>>,
@@ -793,15 +796,17 @@ impl SharedSongExt for SharedSong {
         let thumbnail = match self.read_thumbnail_from_disk() {
             Ok(thumbnail) => thumbnail,
             Err(_) => {
-                thumbnail_writer.mark_used_by(UsedBy::DiskIO);
                 let thumbnail = self.create_thumbnail();
-                if fs::exists(&self.path).unwrap_or_default() {
+                if ENABLE_THUMBNAIL_CACHE.load(Ordering::Relaxed)
+                    && fs::exists(&self.path).unwrap_or_default()
+                {
                     let thumbnail_file_path = self.thumbnail_file_path();
                     let thumbnail_bytes = match &thumbnail {
                         Some(thumbnail) => thumbnail.save_to_png_bytes(),
                         None => glib::Bytes::from(&[]),
                     };
                     let song = Arc::clone(self);
+                    thumbnail_writer.mark_used_by(UsedBy::DiskIO);
                     sequential_tasks().run_in_queue(move || {
                         let _ = write_file_create_dir_all(thumbnail_file_path, thumbnail_bytes);
                         song.mark_thumbnail_unused_by(UsedBy::DiskIO);

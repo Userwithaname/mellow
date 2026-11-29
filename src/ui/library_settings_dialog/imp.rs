@@ -1,3 +1,4 @@
+use core::sync::atomic::Ordering;
 use std::fs;
 use std::io::{BufReader, Read};
 use std::path::PathBuf;
@@ -9,7 +10,7 @@ use gtk::CompositeTemplate;
 use gtk::prelude::WidgetExt;
 use gtk::{gio, glib};
 
-use crate::library::{Library, Songs, library_tx};
+use crate::library::{Library, Songs, library_tx, song};
 use crate::ui::{UpdateUI, Window};
 use crate::util::fs::{songs_file, thumbnails_dir, visit_dirs};
 
@@ -18,6 +19,8 @@ use crate::util::fs::{songs_file, thumbnails_dir, visit_dirs};
 pub struct LibrarySettingsDialog {
     #[template_child]
     enable_backups: TemplateChild<adw::SwitchRow>,
+    #[template_child]
+    enable_thumbnail_caching: TemplateChild<adw::SwitchRow>,
 }
 
 #[gtk::template_callbacks]
@@ -77,6 +80,11 @@ impl LibrarySettingsDialog {
         });
     }
     #[template_callback]
+    pub fn handle_set_thumbnail_caching(&self) {
+        song::ENABLE_THUMBNAIL_CACHE
+            .store(self.enable_thumbnail_caching.is_active(), Ordering::Relaxed);
+    }
+    #[template_callback]
     pub fn handle_reset_failed_thumbnails(&self) {
         let mut removed_count = 0;
         let _ = visit_dirs(PathBuf::from(thumbnails_dir()), &mut |path| {
@@ -131,6 +139,8 @@ impl ObjectImpl for LibrarySettingsDialog {
         let backup_songs_file = [&songs_file(), "~"].concat();
         self.enable_backups
             .set_active(fs::exists(&backup_songs_file).unwrap_or_default());
+        self.enable_thumbnail_caching
+            .set_active(song::ENABLE_THUMBNAIL_CACHE.load(Ordering::Relaxed));
     }
     fn dispose(&self) {
         let backup_songs_file = [&songs_file(), "~"].concat();

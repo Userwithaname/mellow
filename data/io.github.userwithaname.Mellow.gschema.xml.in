@@ -55,7 +55,10 @@
       <default>":"</default>
       <summary>Directories within which the player will look for music files</summary>
     </key>
-    <!-- TODO: Could these be defined as enums? -->
+    <key name="thumbnail-caching" type="b">
+      <default>true</default>
+      <summary>Controls whether or not thumbnails should be cached on disk</summary>
+    </key>
     <key name="songs-sort" type="s">
       <default>"Default"</default>
       <summary>Selects the sort mode for the songs page</summary>

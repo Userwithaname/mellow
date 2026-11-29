@@ -51,6 +51,15 @@
             <property name="hexpand">true</property>
             <property name="title" translatable="yes">Cache Management</property>
             <child>
+              <object class="AdwSwitchRow" id="enable_thumbnail_caching">
+                <signal name="notify::active" handler="handle_set_thumbnail_caching" swapped="true"/>
+                <property name="title">Enable Thumbnail Caching</property>
+                <property name="tooltip-text" translatable="yes">Loading cached thumbnails is generally faster and more power efficient, but storing the cache requires more disk space
+
+Note: Disabling this option currently results in increased memory usage, due to an issue</property>
+              </object>
+            </child>
+            <child>
               <object class="AdwButtonRow">
                 <property name="activatable">true</property>
                 <signal name="activated" handler="handle_reset_failed_thumbnails" swapped="true"/>
