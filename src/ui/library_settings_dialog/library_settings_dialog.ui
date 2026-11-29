@@ -39,7 +39,7 @@
                 <signal name="activated" handler="handle_export_songs" swapped="true"/>
                 <property name="activatable">true</property>
                 <property name="title">Export Data To File</property>
-                <property name="tooltip-text" translatable="yes">Backup your existing library data configuration to a new file</property>
+                <property name="tooltip-text" translatable="yes">Save your existing library data configuration to a new file</property>
               </object>
             </child>
           </object>
@@ -56,7 +56,7 @@
                 <property name="title">Enable Thumbnail Caching</property>
                 <property name="tooltip-text" translatable="yes">Loading cached thumbnails is generally faster and more power efficient, but storing the cache requires more disk space
 
-Note: Disabling this option currently results in increased memory usage, due to an issue</property>
+Note: Due to a known issue, disabling this option currently results in increased memory usage</property>
               </object>
             </child>
             <child>
