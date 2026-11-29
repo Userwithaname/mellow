@@ -53,6 +53,42 @@
   </requires>
 
   <releases>
+    <release version="0.6.0" date="2026-11-29">
+      <description>
+        <p>Features &amp; improvements:</p>
+        <ul>
+          <li>Added a <em>Library Settings</em> popup window, accessible from <em>Settings</em> through an icon next to <em>Directories</em></li>
+          <li><em>Library Settings</em>: Option to backup the <em>songs</em> file whenever it is written to, so one previous version is always available</li>
+          <li><em>Library Settings</em>: Button to attempt recovery of lost library data if it is still available on disk (for best results, backups should be enabled)</li>
+          <li><em>Library Settings</em>: Buttons for importing and exporting library data to/from a file on disk</li>
+          <li><em>Library Settings</em>: Option to enable or disable thumbnail caching (note that disabling this will lead to higher memory usage, due to a known issue (#25))</li>
+          <li><em>Library Settings</em>: Buttons for clearing the thumbnail cache and reloading library song tags</li>
+          <li>The empty library message has been adjusted to hint at the possibility that the configured directories may be only temporarily unavailable</li>
+          <li>Temporarily missing files now use the low-resolution thumbnail for the artwork if it was already cached on disk</li>
+          <li>Thumbnails shown for the first time now load slightly faster, and are cleanly cancelled during shutdown</li>
+          <li>Improved performance for displaying song info on the main player</li>
+          <li>Better error messages when attempting to load or play a missing file</li>
+          <li>Crash error dialogs now include a clickable link for reporting the issue, which also includes the embedded error message</li>
+          <li>Crash error dialogs have a slightly different appearance and wording</li>
+        </ul>
+        <p>Fixes:</p>
+        <ul>
+          <li>The shuffle icon now appears properly when launching with an empty queue</li>
+          <li>Loading a library data file with invalid values no longer crashes the application</li>
+          <li>Items from temporarily unavailable libraries no longer create thumbnail cache when shown for the first time, which would otherwise cause those thumbnails to always appear blank (if you are affected: open <em>Library Settings</em> from the <em>Settings</em> tab, then press <em>Reset Failed Thumbnails</em>)</li>
+          <li>Fixed an issue where (re/)moving a file from an album where multiple songs have the same disc and track number in their tags could detect it as moved to an incorrect song's file path</li>
+          <li>Fixed an issue which could in some cases prevent consecutive library rebuilds from starting</li>
+          <li>Fixed an issue where closing the program right after starting a library rebuild could (in theory) lose data of unavailable songs</li>
+          <li>Thumbnails that are still in the process of being written to disk are now always written in full</li>
+        </ul>
+        <p>Other:</p>
+        <ul>
+          <li>Library data and queue files are now only written to disk if something has changed</li>
+          <li>Opt-in: Manually creating the <em>queue~</em> and/or <em>shuffled_queue~</em> files in the configuration directory (mind the tilde) will enable backups for queue files as well</li>
+          <li>The note included at the top of the <em>songs</em> file is now shorter and contains more relevant information</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.5.1" date="2026-11-16">
       <description>
         <p>Features &amp; improvements:</p>
