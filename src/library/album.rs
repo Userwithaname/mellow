@@ -202,11 +202,21 @@ pub trait SortedAlbumSongs {
     fn find_album_song(&self, info: &SongInfo) -> Result<usize, usize>;
 }
 impl SortedAlbumSongs for AlbumSongs {
+    /// Looks for the song matching the `info` value and returns its index
+    ///
+    /// Note that the album and artist are not checked by this method, so
+    /// it should be checked/ensured by the caller
+    ///
+    /// # Errors
+    /// If the item was not found, the returned `Err(index)`
+    /// can be used to insert the item to the proper position
     #[inline]
     fn find_album_song(&self, info: &SongInfo) -> Result<usize, usize> {
         self.binary_search_by(|song| {
             song.load_basic_and(|new_info| {
-                (new_info.disc.cmp(&info.disc)).then_with(|| new_info.track.cmp(&info.track))
+                (new_info.disc.cmp(&info.disc))
+                    .then_with(|| new_info.track.cmp(&info.track))
+                    .then_with(|| new_info.title.cmp(&info.title))
             })
         })
     }
