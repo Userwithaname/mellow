@@ -19,7 +19,7 @@ fn main() {
         let cargo_toml = Box::leak(Box::new(cargo_toml));
         for line in cargo_toml.lines() {
             if line.starts_with("version") {
-                let version = line.split_once("=").unwrap().1.trim();
+                let version = line.split_once('=').unwrap().1.trim();
                 return &version[1..version.len() - 1];
             }
         }

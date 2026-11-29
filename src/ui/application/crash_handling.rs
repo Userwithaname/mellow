@@ -1,4 +1,5 @@
 use adw::prelude::*;
+use core::fmt::Write;
 use gtk::{gio, glib};
 use std::{fs, panic::PanicHookInfo, process, thread};
 
@@ -71,7 +72,7 @@ pub fn show_crash_dialog(error_info: &str, parent: gtk::Widget) {
         .body(error_info)
         .extra_child(&link_button)
         .build();
-    dialog.add_responses(&[("", "Quit")]);
+    dialog.add_response("", "Quit");
     dialog.choose(Some(&parent.clone()), gio::Cancellable::NONE, move |_| {
         parent.activate_action("app.quit", None).expect(ACTION_ERR);
     });
@@ -97,9 +98,10 @@ fn handle_player_crash(info: &mut String) {
         && invalid_count > 0
         && fs::write(shuffled_queue_file(), shuffled).is_ok()
     {
-        info.push_str(&format!(
+        let _ = write!(
+            info,
             "{invalid_count} invalid item(s) have been removed from the shuffled queue;\n\
             If the issue persists, please consider reporting it using the link below"
-        ));
+        );
     }
 }

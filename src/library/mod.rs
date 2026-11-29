@@ -1261,7 +1261,7 @@ impl Library {
     /// - If a poisoned song or album `Mutex` is encountered
     /// - In debug mode if library connections have not yet finished building
     pub fn rename_tag(&self, tag: &str, new_name: &str, notify_done: &mpsc::Sender<()>) {
-        debug_assert!(STATE.load(atomic::Ordering::Acquire) == STATE_READY);
+        debug_assert_eq!(STATE.load(atomic::Ordering::Acquire), STATE_READY);
         for song in &self.songs {
             if let Some(album) = &*song.get_album() {
                 let mut album = album.lock().unwrap();

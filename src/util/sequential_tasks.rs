@@ -43,6 +43,7 @@ impl SequentialTasks {
             println!("Queue is closed - sequential task will not run");
             return;
         }
+        #[allow(clippy::missing_panics_doc, reason = "This mutex is never poisoned")]
         let task_queue = &mut *self.tasks.lock().unwrap();
         task_queue.push(Box::new(task));
         if self.state.fetch_or(RUNNING, Ordering::Acquire) == 0 {
@@ -67,7 +68,7 @@ impl SequentialTasks {
             }
 
             // Check for and run new tasks `iter` times with a short delay inbetween
-            // so more of them can be processed in sequence
+            // so more of them can be processed by the same runner task
             let mut iter = 3;
             loop {
                 thread::sleep(Duration::from_millis(30));

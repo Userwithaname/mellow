@@ -810,8 +810,7 @@ impl QueuePage {
                 if let Some(row) = (queue_page.list_box).row_at_y(end_y) {
                     let source_row_index = (queue_page.list_box)
                         .row_at_y(start_y as i32)
-                        .map(|row| row.index())
-                        .unwrap_or_default();
+                        .map_or_default(|row| row.index());
                     let target_row_index = row.index();
 
                     // Focus the row at target position (or a pan button) so it scrolls into view
