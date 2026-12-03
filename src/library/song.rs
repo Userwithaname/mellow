@@ -610,11 +610,10 @@ impl Song {
             Ok(Ok(result)) => result,
             Err(e) | Ok(Err(e)) => {
                 eprintln!("Problem loading tags (detailed): {:?}: {e}", self.path);
-                let thumbnail = self.read_thumbnail_from_disk().unwrap_or_default();
-                self.mark_thumbnail_unused_by(UsedBy::None);
                 DetailedSongInfo {
                     lyrics: Lyrics::default(),
-                    artwork: thumbnail, // Fallback for temporarily missing files
+                    // Use the thumbnail if available in cache (for temporarily missing files)
+                    artwork: self.read_thumbnail_from_disk().unwrap_or_default(),
                 }
             }
         }
