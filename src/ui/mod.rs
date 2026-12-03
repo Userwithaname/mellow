@@ -133,23 +133,28 @@ pub enum UpdateUI {
     /// Updates the library artists
     SetLibraryArtists(Artists),
 
-    /// Prompts the library UI to assign the now-loaded song artwork for the item at index
+    /// Assigns the library 'Songs' page UI artwork for the item at `index`, if loaded on `song`
     LibrarySongLoaded {
         index: usize,
         song: SharedSong,
     },
-    /// Prompts the library UI to assign the now-loaded album artwork for the item at index
-    /// The `song` field is the song the info will be read from (usually first song)
+    /// Assigns the library 'Albums' page UI artwork for the item at `index`, if loaded on `song`
+    /// The `song` field is where the info will be read from (usually the first song on the album)
     LibraryAlbumLoaded {
         index: usize,
         song: SharedSong,
     },
-    /// Prompts the queue UI to assign the now-loaded song artwork for the item at index
-    QueueSongLoaded {
+    /// Assigns the queue UI song info for the item at `index`, if loaded on `item`
+    QueueInfoLoaded {
+        index: usize,
+        item: QueueItem,
+    },
+    /// Assigns the artwork for the queue item at `index`, if loaded on `song`
+    QueueArtworkLoaded {
         index: usize,
         song: SharedSong,
     },
-    /// Prompts the album page UI to assign the now-loaded album artwork for the page at index
+    /// Assigns the artwork for the album page page at `index`, if loaded on `song`
     /// The `song` field is the song the info will be read from (usually first song)
     AlbumPageLoaded {
         index: usize,

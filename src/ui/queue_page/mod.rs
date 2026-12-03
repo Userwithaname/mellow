@@ -122,11 +122,16 @@ impl QueuePage {
         self.imp().queue_length.get()
     }
 
-    /// Assigns the `artwork` for the queue item at `index`
+    /// Assigns the info for the queue item at `index`, if the item is visible
     ///
-    /// The `index` is relative to the entire queue, rather than the displayed
-    /// items. If the item at `index` is currently out of view, assigning the
-    /// artwork is ignored.
+    /// The `index` refers to the entire queue, rather than the subset of visible items
+    pub fn assign_info(&self, index: usize, item: &QueueItem) {
+        self.imp().assign_info(index, item);
+    }
+
+    /// Assigns the `artwork` for the queue item at `index`, if the item is visible
+    ///
+    /// The `index` refers to the entire queue, rather than the subset of visible items
     #[inline]
     pub fn assign_artwork(&self, index: usize, artwork: Option<&gdk::Texture>) {
         self.imp().assign_artwork(index, artwork);

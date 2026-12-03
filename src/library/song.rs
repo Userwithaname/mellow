@@ -408,7 +408,7 @@ impl Song {
     /// # Panics
     /// The function panics if the basic info `RwLock` is poisoned
     #[inline]
-    pub fn load_basic(&mut self) {
+    pub fn load_basic(&self) {
         #[cfg(feature = "verbose-warnings")]
         if self.info.try_read().is_err() {
             eprintln!(

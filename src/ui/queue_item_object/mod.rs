@@ -1,4 +1,5 @@
 use adw::subclass::prelude::*;
+use core::hint::cold_path;
 use core::sync::atomic::{AtomicBool, Ordering};
 use glib::Object;
 use gtk::{gdk, glib};
@@ -27,27 +28,38 @@ impl QueueItemObject {
             .property("index", index)
             .property("playing", playing)
             .build();
+        queue_object.assign_info(&item);
+        let _ = queue_object.imp().queue_item.set(item);
+        queue_object
+    }
 
+    #[inline]
+    pub fn assign_info(&self, item: &QueueItem) {
         match &item {
             QueueItem::Song(song) => {
-                song.load_basic_and(|song_info| {
-                    queue_object.set_title(song_info.title.clone());
-                    queue_object.set_subtitle(song_info.artist.clone());
-                    queue_object.set_suffix(format_duration_ms(song_info.duration_ms));
-                });
+                if let Ok(Some(song_info)) = song.try_inspect_basic().as_deref() {
+                    self.set_title(&*song_info.title);
+                    self.set_subtitle(&*song_info.artist);
+                    self.set_suffix(format_duration_ms(song_info.duration_ms));
+                } else {
+                    cold_path(); // Lazy-loading should not happen in most cases
+                    let item = item.clone();
+                    let song = Arc::clone(song);
+                    let index = self.index() as usize;
+                    Library::run_task(library_tx(), move || {
+                        song.load_basic_and(move |_| {
+                            UpdateUI::QueueInfoLoaded { index, item }.send();
+                        });
+                    });
+                }
                 if let Ok(thumbnail) = song.try_inspect_thumbnail()
                     && let Some(thumbnail) = thumbnail.as_ref()
                 {
-                    queue_object.set_artwork(thumbnail);
+                    self.set_artwork(thumbnail);
                 }
             }
-            QueueItem::Stopper(stopper) => {
-                queue_object.set_title(stopper.display_name());
-            }
+            QueueItem::Stopper(stopper) => self.set_title(stopper.display_name()),
         }
-        let _ = queue_object.imp().queue_item.set(item);
-
-        queue_object
     }
 
     /// Loads the artwork thumbnail in a background thread
@@ -62,7 +74,7 @@ impl QueueItemObject {
                 && let QueueItem::Song(song) = item
             {
                 drop(song.load_thumbnail(UsedBy::SongQueue));
-                UpdateUI::QueueSongLoaded { index, song }.send();
+                UpdateUI::QueueArtworkLoaded { index, song }.send();
             }
         });
     }

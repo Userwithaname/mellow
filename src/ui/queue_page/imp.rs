@@ -5,7 +5,6 @@ use core::time::Duration;
 use gtk::CompositeTemplate;
 use gtk::{gdk, gio, glib, graphene};
 
-use crate::cold_expression;
 use crate::excuses::EXP_INIT;
 use crate::library::{Library, library_tx};
 use crate::player::{PlayerRequest, QueueItem};
@@ -541,6 +540,28 @@ impl QueuePage {
         });
     }
 
+    pub fn assign_info(&self, index: usize, item: &QueueItem) {
+        if let Ok(model_index) = self.queue_index_to_model(index)
+            && let queue_item_objects = self.queue_item_objects.borrow()
+            && let Some(queue_item_object) = queue_item_objects.get(model_index)
+        {
+            queue_item_object.assign_info(item);
+
+            // Assign info for repeat mode wrapped item duplicates as well
+            let queue_length = self.queue_length.get();
+            let model_length = queue_item_objects.len();
+            if queue_length < model_length {
+                if let Some(wrapped_back) = model_index.checked_sub(queue_length) {
+                    queue_item_objects[wrapped_back].assign_info(item);
+                }
+                let wrapped_ahead = model_index + queue_length;
+                if wrapped_ahead < model_length {
+                    queue_item_objects[wrapped_ahead].assign_info(item);
+                }
+            }
+        }
+    }
+
     #[inline]
     pub fn assign_artwork(&self, index: usize, artwork: Option<&gdk::Texture>) {
         if let Ok(model_index) = self.queue_index_to_model(index) {
@@ -576,38 +597,39 @@ impl QueuePage {
             let queue_row = ListRow::default();
             let row_imp = queue_row.imp();
 
-            queue_row.set_title(&queue_item_object.title());
-            queue_row.set_subtitle(&queue_item_object.subtitle());
             queue_row.add_bindings(&[
                 queue_item_object
-                    .bind_property("artwork", &row_imp.prefix_image.get(), "paintable")
+                    .bind_property("title", &queue_row, "title")
                     .sync_create()
                     .build(),
                 queue_item_object
-                    .bind_property("selected", &row_imp.selection_toggle.get(), "active")
+                    .bind_property("subtitle", &queue_row, "subtitle")
+                    .sync_create()
+                    .build(),
+                queue_item_object
+                    .bind_property("suffix", &*row_imp.suffix_label, "label")
+                    .sync_create()
+                    .build(),
+                queue_item_object
+                    .bind_property("artwork", &*row_imp.prefix_image, "paintable")
+                    .sync_create()
+                    .build(),
+                queue_item_object
+                    .bind_property("selected", &*row_imp.selection_toggle, "active")
                     .sync_create()
                     .build(),
             ]);
 
             match queue_item_object.queue_item() {
                 QueueItem::Song(_) => {
-                    let prefix_image = queue_row.prefix_image();
-                    match queue_item_object.artwork() {
-                        None => {
-                            queue_item_object.load_artwork();
-                            prefix_image.set_blank();
-                        }
-                        Some(artwork) => cold_expression! {{
-                            prefix_image.set_paintable(Some(&artwork));
-                        }},
+                    if queue_item_object.artwork().is_none() {
+                        queue_row.prefix_image().set_blank();
+                        queue_item_object.load_artwork();
                     }
-
                     if queue_item_object.playing() {
                         queue_row.add_css_class("heading");
                         queue_row.add_css_class("card");
                     }
-
-                    queue_row.set_suffix_label(&queue_item_object.suffix());
                 }
                 QueueItem::Stopper(_) => {
                     queue_row.add_css_class("heading");

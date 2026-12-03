@@ -151,7 +151,10 @@ impl Window {
 
                 UpdateUI::LibrarySongLoaded { index, song } => self.song_loaded(index, song),
                 UpdateUI::LibraryAlbumLoaded { index, song } => self.album_loaded(index, song),
-                UpdateUI::QueueSongLoaded { index, song } => self.queue_song_loaded(index, song),
+                UpdateUI::QueueInfoLoaded { index, item } => self.queue_info_loaded(index, &item),
+                UpdateUI::QueueArtworkLoaded { index, song } => {
+                    self.queue_artwork_loaded(index, song);
+                }
                 UpdateUI::AlbumPageLoaded { index, song } => self.album_page_loaded(index, &song),
 
                 UpdateUI::SongPageByIndex(index) => self.open_song_page_by_index(index),
@@ -448,7 +451,17 @@ impl Window {
         }
         self.albums_page.assign_artwork(index, thumbnail.as_ref());
     }
-    fn queue_song_loaded(&self, index: usize, song: SharedSong) {
+    fn queue_info_loaded(&self, index: usize, item: &QueueItem) {
+        let song_queue = self.queue_page.borrow_queue();
+        let Some(cmp_item) = &song_queue.get(index) else {
+            return;
+        };
+        if item != *cmp_item {
+            return;
+        }
+        self.queue_page.assign_info(index, item);
+    }
+    fn queue_artwork_loaded(&self, index: usize, song: SharedSong) {
         let song_queue = self.queue_page.borrow_queue();
         let Some(QueueItem::Song(cmp_song)) = &song_queue.get(index) else {
             return;
@@ -466,7 +479,7 @@ impl Window {
             println!("{index}: queue song thumbnail would block; retrying later...");
             Library::run_task(library_tx(), move || {
                 thread::sleep(Duration::from_millis(30));
-                UpdateUI::QueueSongLoaded { index, song }.send();
+                UpdateUI::QueueArtworkLoaded { index, song }.send();
             });
             return;
         };
