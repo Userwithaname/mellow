@@ -480,6 +480,7 @@ impl Library {
             move |library| {
                 library.set_missing_songs(missing);
                 library.set_songs(songs.clone());
+                library.build_global_tag_list();
 
                 #[cfg(any(feature = "event-timers", feature = "verbose-logs"))]
                 println!(
@@ -1236,12 +1237,9 @@ impl Library {
         }
     }
 
-    /// Loops through all library songs, and adds their
-    /// user-assigned tags to the global tag list
-    ///
-    /// Call this after `Library::init`
+    /// Rebuilds the list of user-assigned tags with those found on library songs
     #[inline]
-    pub fn build_global_tag_list(&self) {
+    fn build_global_tag_list(&self) {
         let mut global_tags_writer = tag_list::write_global_tags();
         global_tags_writer.inner_mut().clear();
         for song in &self.songs {

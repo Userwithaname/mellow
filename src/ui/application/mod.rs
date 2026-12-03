@@ -135,8 +135,6 @@ impl Application {
 
                     SongQueue::init_queue(&library, startup_queue.into()).unwrap();
 
-                    library.build_global_tag_list();
-
                     // `STATE` does not need to be set here,
                     // because it defaults to `STATE_BUSY`
                     library.discover_files();
