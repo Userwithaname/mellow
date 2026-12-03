@@ -210,12 +210,9 @@ impl ArtistsPage {
         let model = self.artists_grid.model().expect(EXP_INIT);
         let n_items = model.n_items();
         let mut artists = Vec::with_capacity(n_items as usize);
-
         for i in 0..n_items {
             artists.push(Arc::clone(
-                (model.item(i).unwrap().downcast_ref::<ArtistObject>())
-                    .unwrap()
-                    .shared_artist(),
+                (model.item(i).and_downcast_ref::<ArtistObject>().unwrap()).shared_artist(),
             ));
         }
 

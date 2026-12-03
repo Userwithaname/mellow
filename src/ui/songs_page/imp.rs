@@ -154,13 +154,8 @@ impl SongsPage {
         let model = self.songs_grid.model().expect(EXP_INIT);
         let n_items = model.n_items();
         let mut songs = Vec::with_capacity(n_items as usize);
-
         for i in 0..n_items {
-            songs.push(
-                (model.item(i).unwrap().downcast_ref::<SongObject>())
-                    .unwrap()
-                    .shared_song(),
-            );
+            songs.push((model.item(i).and_downcast_ref::<SongObject>().unwrap()).shared_song());
         }
 
         let player_tx = player_tx();
@@ -500,11 +495,12 @@ impl SongsPage {
                 .child()
                 .and_downcast::<ItemRow>()
                 .expect("Needs to be ItemRow");
-            song_row.prefix_image().set_blank();
             song_row.set_info(&song_object.song(), &song_object.artist());
+            let prefix_image = song_row.prefix_image();
+            prefix_image.set_blank();
             song_row.add_binding(
                 song_object
-                    .bind_property("artwork", &song_row.imp().image.get(), "paintable")
+                    .bind_property("artwork", prefix_image, "paintable")
                     .sync_create()
                     .build(),
             );

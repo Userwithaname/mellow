@@ -154,12 +154,9 @@ impl AlbumsPage {
         let model = self.albums_grid.model().expect(EXP_INIT);
         let n_items = model.n_items();
         let mut albums = Vec::with_capacity(n_items as usize);
-
         for i in 0..n_items {
             albums.push(Arc::clone(
-                (model.item(i).unwrap().downcast_ref::<AlbumObject>())
-                    .unwrap()
-                    .shared_album(),
+                (model.item(i).and_downcast_ref::<AlbumObject>().unwrap()).shared_album(),
             ));
         }
 
@@ -513,11 +510,12 @@ impl AlbumsPage {
                 .child()
                 .and_downcast::<ItemTile>()
                 .expect("Needs to be ItemTile");
-            album_tile.artwork_image().set_blank();
             album_tile.set_info(&album_object.album(), &album_object.artist());
+            let artwork_image = album_tile.artwork_image();
+            artwork_image.set_blank();
             album_tile.add_binding(
                 album_object
-                    .bind_property("artwork", &album_tile.imp().image.get(), "paintable")
+                    .bind_property("artwork", artwork_image, "paintable")
                     .sync_create()
                     .build(),
             );
