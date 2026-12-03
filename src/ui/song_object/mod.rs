@@ -27,25 +27,17 @@ impl SongObject {
     /// Returns an error if the song info is not loaded
     #[inline]
     pub fn new(index: u32, song: SharedSong) -> Result<Self, InfoNotLoadedError> {
-        let (title, album, artist, year) = match &*song.inspect_basic() {
-            Some(info) => (
-                info.title.clone(),
-                info.album.clone(),
-                info.artist.clone(),
-                info.year as u32,
-            ),
+        let song_object: SongObject = match &*song.inspect_basic() {
+            Some(info) => Object::builder()
+                .property("index", index)
+                .property("song", &info.title)
+                .property("album", &info.album)
+                .property("artist", &info.artist)
+                .property("year", info.year as u32)
+                .build(),
             None => cold_expression! { return Err(InfoNotLoadedError) },
         };
-
-        let song_object: SongObject = Object::builder()
-            .property("index", index)
-            .property("song", title)
-            .property("album", album)
-            .property("artist", artist)
-            .property("year", year)
-            .build();
         let _ = song_object.imp().shared_song.set(song);
-
         Ok(song_object)
     }
 
