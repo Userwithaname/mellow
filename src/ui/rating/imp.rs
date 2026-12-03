@@ -231,7 +231,7 @@ impl Rating {
         }
     }
 
-    fn add_tag(&self, tag: String) {
+    fn add_tag(&self, tag: &str) {
         if let Some(item) = &*self.item.borrow() {
             if !tag.is_empty() {
                 item.add_tag(tag);
@@ -418,7 +418,7 @@ impl Rating {
             if is_new {
                 let rating = rating.to_owned();
                 tag_button.connect_clicked(move |_| {
-                    rating.add_tag(tag.clone());
+                    rating.add_tag(&tag);
                     rating.add_tag_entry.set_text("");
                     rating.update_tag_buttons();
                 });

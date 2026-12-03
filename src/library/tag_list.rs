@@ -23,7 +23,7 @@ pub(super) fn write_global_tags() -> RwLockWriteGuard<'static, TagList> {
 
 pub trait Taggable {
     fn get_tags(&self) -> Box<[String]>;
-    fn add_tag(&self, tag: String);
+    fn add_tag(&self, tag: &str);
     fn remove_tag(&self, tag: &str);
     fn has_tag(&self, tag: &str) -> bool;
 }
@@ -70,11 +70,11 @@ impl TagList {
     /// Increases the reference count for the given `tag`,
     /// or adds it to the list if it is new
     #[inline]
-    pub fn add(&mut self, tag: String) {
-        match self.find(&tag) {
+    pub fn add(&mut self, tag: &str) {
+        match self.find(tag) {
             // SAFETY: `Ok` variant of `TagList::find` is always within bounds
             Ok(index) => unsafe { self.0.get_unchecked_mut(index).1 += 1 },
-            Err(index) => self.0.insert(index, (tag, 1)),
+            Err(index) => self.0.insert(index, (tag.to_owned(), 1)),
         }
     }
     /// Decreases the reference count for the given `tag`,

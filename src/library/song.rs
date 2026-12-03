@@ -49,7 +49,7 @@ impl Taggable for SharedSong {
     fn get_tags(&self) -> Box<[String]> {
         self.user().tags().into()
     }
-    fn add_tag(&self, tag: String) {
+    fn add_tag(&self, tag: &str) {
         self.user().add_tag(
             tag,
             &mut (self.album.lock().unwrap().as_ref())
@@ -958,10 +958,10 @@ impl UserSongInfo {
     /// Adds `tag` to the list of user-assigned tags
     /// and updates the album tags and global tag list
     #[inline]
-    pub fn add_tag(&mut self, tag: String, album: &mut Album) {
-        if let Err(index) = self.tags.find(&tag) {
-            tag_list::write_global_tags().add(tag.clone());
-            self.tags.get_mut().insert(index, tag.clone());
+    pub fn add_tag(&mut self, tag: &str, album: &mut Album) {
+        if let Err(index) = self.tags.find(tag) {
+            self.tags.get_mut().insert(index, tag.to_owned());
+            tag_list::write_global_tags().add(tag);
             album.user_info.tags.add(tag);
         }
     }

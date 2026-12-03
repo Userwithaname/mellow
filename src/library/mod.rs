@@ -1244,7 +1244,7 @@ impl Library {
         global_tags_writer.inner_mut().clear();
         for song in &self.songs {
             for tag in song.user().tags() {
-                global_tags_writer.add(tag.to_owned());
+                global_tags_writer.add(tag);
             }
         }
     }
@@ -1264,7 +1264,7 @@ impl Library {
             if let Some(album) = &*song.get_album() {
                 let mut album = album.lock().unwrap();
                 song.user().remove_tag_and(tag, &mut album, |info, album| {
-                    info.add_tag(new_name.to_owned(), album);
+                    info.add_tag(new_name, album);
                 });
             } else {
                 cold_path(); // Unreachable unless library is still building

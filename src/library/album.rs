@@ -40,7 +40,7 @@ impl Album {
     #[inline]
     pub fn add_song(&mut self, song: SharedSong, sort_info: &SongInfo) {
         for tag in song.user().tags() {
-            self.user_info.tags.add(tag.clone());
+            self.user_info.tags.add(tag);
         }
         match self.songs.find_album_song(sort_info) {
             Err(index) | Ok(index) => self.songs.insert(index, song),
@@ -128,7 +128,7 @@ impl Album {
     pub fn add_tag_to_songs(&mut self, tag: &str) {
         let songs = self.songs.clone(); // Borrow checker wasn't happy passing `&mut self`
         for song in songs {
-            song.user().add_tag(tag.to_owned(), self);
+            song.user().add_tag(tag, self);
         }
     }
     /// Removes the given tag from all album songs
@@ -238,8 +238,8 @@ impl Taggable for SharedAlbum {
     fn get_tags(&self) -> Box<[String]> {
         (self.lock().unwrap().user_info.tags.tag_names_owned()).collect()
     }
-    fn add_tag(&self, tag: String) {
-        self.lock().unwrap().add_tag_to_songs(&tag);
+    fn add_tag(&self, tag: &str) {
+        self.lock().unwrap().add_tag_to_songs(tag);
     }
     fn remove_tag(&self, tag: &str) {
         self.lock().unwrap().remove_tag_from_songs(tag);
