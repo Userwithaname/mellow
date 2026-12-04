@@ -152,12 +152,11 @@ impl SongsPage {
     #[template_callback]
     pub fn handle_play_now(&self) {
         let model = self.songs_grid.model().expect(EXP_INIT);
-        let n_items = model.n_items();
-        let mut songs = Vec::with_capacity(n_items as usize);
-        for i in 0..n_items {
-            songs.push((model.item(i).and_downcast_ref::<SongObject>().unwrap()).shared_song());
-        }
-
+        let songs: Songs = (0..model.n_items())
+            .map(|i| {
+                Arc::clone((model.item(i).and_downcast::<SongObject>().unwrap()).shared_song())
+            })
+            .collect();
         let player_tx = player_tx();
         PlayerRequest::LoadQueue {
             queue: songs.to_queue(),

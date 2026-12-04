@@ -319,14 +319,14 @@ impl QueuePage {
             QueueScrollAction::Retain => self.scroll_to_pos({
                 self.scrolled_window.vadjustment().value()
                     - ((last_up_button_visible ^ up_button_visible) as i32
-                        * ((-1_i32).pow(up_button_visible as u32) * PAN_UP_BUTTON_HEIGHT))
+                        * ((1 - up_button_visible as i32 * 2) * PAN_UP_BUTTON_HEIGHT))
                         as f64
             }),
-            // Keep the same relative scroll position when repeat mode changes
+            // Scroll the view by N items (for correcting the scroll position after an action)
             QueueScrollAction::Offset(offset) => self.scroll_to_pos(
                 self.scrolled_window.vadjustment().value()
                     + ((last_up_button_visible ^ up_button_visible) as i32
-                        * (-(-1_i32).pow(up_button_visible as u32) * PAN_UP_BUTTON_HEIGHT)
+                        * ((up_button_visible as i32 * 2 - 1) * PAN_UP_BUTTON_HEIGHT)
                         + offset * ROW_HEIGHT as i32) as f64,
             ),
             // Scroll to the currently playing item

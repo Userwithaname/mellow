@@ -91,8 +91,8 @@ impl SongObject {
     /// Returns the `SharedSong` associated with this object
     #[inline]
     #[must_use]
-    pub fn shared_song(&self) -> SharedSong {
-        Arc::clone(self.imp().shared_song())
+    pub fn shared_song(&self) -> &SharedSong {
+        self.imp().shared_song()
     }
 
     /// Returns the ordering of `self` compared to `other`,

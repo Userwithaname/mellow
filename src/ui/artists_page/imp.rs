@@ -208,14 +208,11 @@ impl ArtistsPage {
     #[template_callback]
     pub fn handle_play_now(&self) {
         let model = self.artists_grid.model().expect(EXP_INIT);
-        let n_items = model.n_items();
-        let mut artists = Vec::with_capacity(n_items as usize);
-        for i in 0..n_items {
-            artists.push(Arc::clone(
-                (model.item(i).and_downcast_ref::<ArtistObject>().unwrap()).shared_artist(),
-            ));
-        }
-
+        let artists: Artists = (0..model.n_items())
+            .map(|i| {
+                Arc::clone((model.item(i).and_downcast::<ArtistObject>().unwrap()).shared_artist())
+            })
+            .collect();
         let player_tx = player_tx();
         PlayerRequest::LoadQueue {
             queue: match self.shuffle.get() {

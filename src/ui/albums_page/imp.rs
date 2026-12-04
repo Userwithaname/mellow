@@ -152,14 +152,11 @@ impl AlbumsPage {
     #[template_callback]
     pub fn handle_play_now(&self) {
         let model = self.albums_grid.model().expect(EXP_INIT);
-        let n_items = model.n_items();
-        let mut albums = Vec::with_capacity(n_items as usize);
-        for i in 0..n_items {
-            albums.push(Arc::clone(
-                (model.item(i).and_downcast_ref::<AlbumObject>().unwrap()).shared_album(),
-            ));
-        }
-
+        let albums: Albums = (0..model.n_items())
+            .map(|i| {
+                Arc::clone((model.item(i).and_downcast::<AlbumObject>().unwrap()).shared_album())
+            })
+            .collect();
         let player_tx = player_tx();
         PlayerRequest::LoadQueue {
             queue: match self.shuffle.get() {
