@@ -219,7 +219,7 @@ impl Song {
         *self.album.lock().unwrap() = album;
     }
 
-    /// Checks whether the song is known to the library
+    /// Returns `true` if this song is accessible from the library
     ///
     /// # Panics
     /// The function panics if the `album`'s `Mutex` is poisoned
@@ -794,17 +794,16 @@ impl SharedSongExt for SharedSong {
         let mut thumbnail_writer = self.thumbnail.write().unwrap();
         let thumbnail = match self.read_thumbnail_from_disk() {
             Ok(thumbnail) => thumbnail,
-            Err(_) => {
+            Err(_) => 'new_thumbnail: {
                 let thumbnail = self.create_thumbnail();
-                if ENABLE_THUMBNAIL_CACHE.load(Ordering::Relaxed)
-                    && fs::exists(&self.path).unwrap_or_default()
-                {
-                    let thumbnail_file_path = self.thumbnail_file_path();
+                if ENABLE_THUMBNAIL_CACHE.load(Ordering::Relaxed) && self.is_within_library() {
                     let thumbnail_bytes = match &thumbnail {
                         Some(thumbnail) => thumbnail.save_to_png_bytes(),
-                        None => glib::Bytes::from(&[]),
+                        None if fs::exists(&self.path).unwrap_or(false) => glib::Bytes::from(&[]),
+                        None => break 'new_thumbnail None,
                     };
                     let song = Arc::clone(self);
+                    let thumbnail_file_path = self.thumbnail_file_path();
                     thumbnail_writer.mark_used_by(UsedBy::DiskIO);
                     sequential_tasks().run_in_queue(move || {
                         let _ = write_file_create_dir_all(thumbnail_file_path, thumbnail_bytes);
