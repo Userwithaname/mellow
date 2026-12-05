@@ -55,7 +55,7 @@ impl AlbumObject {
         Library::run_task(library_tx(), move || {
             if is_visible.load(Ordering::Acquire) {
                 let song = Arc::clone(album.lock().unwrap().first_song());
-                drop(song.load_thumbnail(UsedBy::Library));
+                drop(song.load_thumbnail(UsedBy::Library, false));
                 UpdateUI::LibraryAlbumLoaded { index, song }.send();
             }
         });

@@ -233,7 +233,7 @@ impl Window {
                     *song_duration_ms,
                 );
 
-                match &**song.load_thumbnail(UsedBy::SongQueue) {
+                match &**song.load_thumbnail(UsedBy::SongQueue, true) {
                     Some(thumbnail) => {
                         self.settings_page.set_background_from_artwork(thumbnail);
                         if !artwork_loaded {

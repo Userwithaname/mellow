@@ -68,7 +68,7 @@ impl ArtistPage {
 
             let first_song = album_locked.first_song();
             (album_row.prefix_image())
-                .set_paintable_or_blank(first_song.load_thumbnail(UsedBy::None).as_ref());
+                .set_paintable_or_blank(first_song.load_thumbnail(UsedBy::None, false).as_ref());
 
             drop(album_locked);
             let album = Arc::clone(album);

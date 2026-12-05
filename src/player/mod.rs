@@ -407,7 +407,7 @@ impl Player {
 
         // Load the current thumbnail and artwork before updating the UI queue
         queue_item.map_song(|song| {
-            drop(song.load_thumbnail(UsedBy::SongQueue));
+            drop(song.load_thumbnail(UsedBy::SongQueue, true));
             song.load_detailed();
         });
 

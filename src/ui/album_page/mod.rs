@@ -148,7 +148,7 @@ impl AlbumPage {
         let first_song = Arc::clone(album_locked.first_song());
         let Some(ref detailed_info) = *first_song.inspect_detailed() else {
             ui.album_cover
-                .set_paintable_or_blank(first_song.load_thumbnail(UsedBy::None).as_ref());
+                .set_paintable_or_blank(first_song.load_thumbnail(UsedBy::None, true).as_ref());
 
             let cancel = Arc::clone(&ui.cancel_artowrk_loading);
             Library::run_task(library_tx(), move || {

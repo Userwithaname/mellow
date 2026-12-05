@@ -73,7 +73,7 @@ impl QueueItemObject {
             if is_visible.load(Ordering::Acquire)
                 && let QueueItem::Song(song) = item
             {
-                drop(song.load_thumbnail(UsedBy::SongQueue));
+                drop(song.load_thumbnail(UsedBy::SongQueue, false));
                 UpdateUI::QueueArtworkLoaded { index, song }.send();
             }
         });

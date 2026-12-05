@@ -55,7 +55,7 @@ impl SongObject {
 
         Library::run_task(library_tx(), move || {
             if is_visible.load(Ordering::Acquire) {
-                drop(song.load_thumbnail(UsedBy::Library));
+                drop(song.load_thumbnail(UsedBy::Library, false));
                 UpdateUI::LibrarySongLoaded { index, song }.send();
             }
         });

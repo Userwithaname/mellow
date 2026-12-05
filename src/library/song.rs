@@ -764,28 +764,41 @@ impl Song {
 }
 
 pub trait SharedSongExt {
-    fn load_thumbnail(&self, used_by: UsedBy) -> RwLockReadGuard<'_, UnloadUnused<gdk::Texture>>;
-    fn create_thumbnail(&self) -> Option<gdk::Texture>;
+    fn load_thumbnail(
+        &self,
+        used_by: UsedBy,
+        keep_detailed: bool,
+    ) -> RwLockReadGuard<'_, UnloadUnused<gdk::Texture>>;
+    fn create_thumbnail(&self, keep_detailed: bool) -> Option<gdk::Texture>;
 }
 impl SharedSongExt for SharedSong {
     /// Loads the thumbnail or creates it if necessary
     ///
-    /// Note: The returned inner `Option` could be `None`
-    /// if the file does not have an artwork available
+    /// Note that creating a thumbnail will load the detailed info
+    /// as well; the `keep_detailed` argument controls whether this
+    /// should be kept, or unloaded afterwards if artwork is not in
+    /// use elsewhere
+    ///
+    /// The returned reader either contains the thumbnail, or remains
+    /// unassigned if the thumbnail could not be loaded from the file
     ///
     /// # Panics
     /// The function panics if the thumbnail `RwLock` is poisoned
     #[inline]
-    fn load_thumbnail(&self, used_by: UsedBy) -> RwLockReadGuard<'_, UnloadUnused<gdk::Texture>> {
+    fn load_thumbnail(
+        &self,
+        used_by: UsedBy,
+        keep_detailed: bool,
+    ) -> RwLockReadGuard<'_, UnloadUnused<gdk::Texture>> {
         #[cfg(feature = "verbose-warnings")]
         if self.thumbnail.try_read().is_err() {
             println!("Note: Blocking on read lock for `load_thumbnail`");
         }
-        let thumbnail = self.thumbnail.read().unwrap();
-        if thumbnail.is_some() {
-            return thumbnail;
+        let thumbnail_reader = self.thumbnail.read().unwrap();
+        match **thumbnail_reader {
+            Some(_) => return thumbnail_reader,
+            None => drop(thumbnail_reader),
         }
-        drop(thumbnail);
 
         #[cfg(feature = "verbose-warnings")]
         if self.thumbnail.try_write().is_err() {
@@ -795,7 +808,7 @@ impl SharedSongExt for SharedSong {
         let thumbnail = match self.read_thumbnail_from_disk() {
             Ok(thumbnail) => thumbnail,
             Err(_) => 'new_thumbnail: {
-                let thumbnail = self.create_thumbnail();
+                let thumbnail = self.create_thumbnail(keep_detailed);
                 if ENABLE_THUMBNAIL_CACHE.load(Ordering::Relaxed) && self.is_within_library() {
                     let thumbnail_bytes = match &thumbnail {
                         Some(thumbnail) => thumbnail.save_to_png_bytes(),
@@ -817,12 +830,14 @@ impl SharedSongExt for SharedSong {
         RwLockWriteGuard::downgrade(thumbnail_writer)
     }
     /// Returns a downscaled version of the detailed artwork
-    fn create_thumbnail(&self) -> Option<gdk::Texture> {
+    fn create_thumbnail(&self, keep_detailed: bool) -> Option<gdk::Texture> {
         let Some(artwork) = self.load_detailed_and(|detailed| detailed.artwork.clone()) else {
-            *self.detailed_info.write().unwrap() = None; // Also contains lyrics
+            if !keep_detailed {
+                *self.detailed_info.write().unwrap() = None; // Also contains lyrics
+            }
             return None;
         };
-        if artwork.ref_count() == 2 {
+        if !keep_detailed && artwork.ref_count() == 2 {
             *self.detailed_info.write().unwrap() = None; // Unload artwork if not used elsewhere
         }
 
