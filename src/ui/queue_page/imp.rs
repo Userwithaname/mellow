@@ -363,13 +363,9 @@ impl QueuePage {
     where
         I: Iterator<Item = (usize, &'i QueueItem)>,
     {
-        items_iter.map(move |index_item| {
-            let q_index = index_item.0 + start_index;
-            QueueItemObject::new(
-                q_index as u32,
-                q_index == playing_index,
-                index_item.1.clone(),
-            )
+        items_iter.map(move |(index, item)| {
+            let q_index = index + start_index;
+            QueueItemObject::new(q_index as u32, q_index == playing_index, item.clone())
         })
     }
 

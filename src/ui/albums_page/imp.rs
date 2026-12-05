@@ -485,17 +485,13 @@ impl AlbumsPage {
         factory.connect_setup(move |_, list_item| {
             list_item
                 .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem")
+                .unwrap()
                 .set_child(Some(&ItemTile::default()));
         });
         factory.connect_bind(move |_, list_item| {
-            let list_item = list_item
-                .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem");
-            let album_object = list_item
-                .item()
-                .and_downcast::<AlbumObject>()
-                .expect("Needs to be AlbumObject");
+            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+            let album_object = list_item.item().and_downcast::<AlbumObject>().unwrap();
+
             #[cfg(feature = "verbose-warnings")]
             if album_object.artwork().is_some() {
                 eprintln!("⚠ Artwork should not have been loaded before coming into view");
@@ -503,10 +499,7 @@ impl AlbumsPage {
             }
             album_object.load_artwork();
 
-            let album_tile = list_item
-                .child()
-                .and_downcast::<ItemTile>()
-                .expect("Needs to be ItemTile");
+            let album_tile = list_item.child().and_downcast::<ItemTile>().unwrap();
             album_tile.set_info(&album_object.album(), &album_object.artist());
             let artwork_image = album_tile.artwork_image();
             artwork_image.set_blank();
@@ -518,19 +511,11 @@ impl AlbumsPage {
             );
         });
         factory.connect_unbind(|_, list_item| {
-            let list_item = list_item
-                .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem");
-            let album_object = list_item
-                .item()
-                .and_downcast::<AlbumObject>()
-                .expect("Needs to be AlbumObject");
+            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+            let album_object = list_item.item().and_downcast::<AlbumObject>().unwrap();
             album_object.unload_artwork();
 
-            let album_tile = list_item
-                .child()
-                .and_downcast::<ItemTile>()
-                .expect("Needs to be ItemTile");
+            let album_tile = list_item.child().and_downcast::<ItemTile>().unwrap();
             album_tile.reset_bindings();
         });
 

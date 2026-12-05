@@ -417,12 +417,7 @@ impl Player {
 
     /// Starts or pauses playback depending on state
     fn play_or_pause(&mut self) {
-        // WORKAROUND: Set `self.seeking = false` because the seek bar release callback
-        // doesn't work on some systems. This makes the player function properly again
-        // after pressing the pause button to resume the playback.
-        // Remove when the seek bar works properly on all systems.
-        self.seeking = false;
-
+        self.seeking = false; // Not needed, but just in case seeking issues ever re-surface
         self.request_state(match self.backend.current_state() {
             State::Playing => State::Paused,
             _ => State::Playing,

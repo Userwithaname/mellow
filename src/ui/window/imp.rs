@@ -453,13 +453,9 @@ impl Window {
     }
     fn queue_info_loaded(&self, index: usize, item: &QueueItem) {
         let song_queue = self.queue_page.borrow_queue();
-        let Some(cmp_item) = &song_queue.get(index) else {
-            return;
-        };
-        if item != *cmp_item {
-            return;
+        if (song_queue.get(index)).is_some_and(|cmp_item| item == cmp_item) {
+            self.queue_page.assign_info(index, item);
         }
-        self.queue_page.assign_info(index, item);
     }
     fn queue_artwork_loaded(&self, index: usize, song: SharedSong) {
         let song_queue = self.queue_page.borrow_queue();
@@ -490,13 +486,11 @@ impl Window {
     }
     fn album_page_loaded(&self, index: usize, first_song: &SharedSong) {
         let album_pages = self.album_pages.borrow();
-        if index >= album_pages.len() {
-            return;
+        if let Some(album_page) = album_pages.get(index)
+            && let Some(detailed) = &*first_song.inspect_detailed()
+        {
+            album_page.assign_artwork(detailed.artwork.as_ref());
         }
-        let Some(ref detailed) = *first_song.inspect_detailed() else {
-            return;
-        };
-        album_pages[index].assign_artwork(detailed.artwork.as_ref());
     }
 
     fn open_song_page_by_index(&self, index: usize) {

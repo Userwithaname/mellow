@@ -461,21 +461,13 @@ impl ArtistsPage {
                 .build();
             list_item
                 .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem")
+                .unwrap()
                 .set_child(Some(&artist_tile));
         });
         factory.connect_bind(move |_, list_item| {
-            let list_item = list_item
-                .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem");
-            let artist_object = list_item
-                .item()
-                .and_downcast::<ArtistObject>()
-                .expect("Needs to be ArtistObject");
-            let artist_tile = list_item
-                .child()
-                .and_downcast::<ItemTile>()
-                .expect("Needs to be ItemTile");
+            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+            let artist_object = list_item.item().and_downcast::<ArtistObject>().unwrap();
+            let artist_tile = list_item.child().and_downcast::<ItemTile>().unwrap();
 
             artist_tile.set_info(
                 &artist_object.artist(),
@@ -483,13 +475,8 @@ impl ArtistsPage {
             );
         });
         factory.connect_unbind(|_, list_item| {
-            let list_item = list_item
-                .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem");
-            let artist_tile = list_item
-                .child()
-                .and_downcast::<ItemTile>()
-                .expect("Needs to be ItemTile");
+            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+            let artist_tile = list_item.child().and_downcast::<ItemTile>().unwrap();
 
             artist_tile.reset_bindings();
         });

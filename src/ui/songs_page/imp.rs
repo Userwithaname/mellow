@@ -472,17 +472,13 @@ impl SongsPage {
         factory.connect_setup(move |_, list_item| {
             list_item
                 .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem")
+                .unwrap()
                 .set_child(Some(&ItemRow::default()));
         });
         factory.connect_bind(move |_, list_item| {
-            let list_item = list_item
-                .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem");
-            let song_object = list_item
-                .item()
-                .and_downcast::<SongObject>()
-                .expect("Needs to be SongObject");
+            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+            let song_object = list_item.item().and_downcast::<SongObject>().unwrap();
+
             #[cfg(feature = "verbose-warnings")]
             if song_object.artwork().is_some() {
                 eprintln!("⚠ Artwork should not have been loaded before coming into view");
@@ -490,10 +486,7 @@ impl SongsPage {
             }
             song_object.load_artwork();
 
-            let song_row = list_item
-                .child()
-                .and_downcast::<ItemRow>()
-                .expect("Needs to be ItemRow");
+            let song_row = list_item.child().and_downcast::<ItemRow>().unwrap();
             song_row.set_info(&song_object.song(), &song_object.artist());
             let prefix_image = song_row.prefix_image();
             prefix_image.set_blank();
@@ -505,19 +498,11 @@ impl SongsPage {
             );
         });
         factory.connect_unbind(|_, list_item| {
-            let list_item = list_item
-                .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem");
-            let song_object = list_item
-                .item()
-                .and_downcast::<SongObject>()
-                .expect("Needs to be SongObject");
+            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+            let song_object = list_item.item().and_downcast::<SongObject>().unwrap();
             song_object.unload_artwork();
 
-            let song_row = list_item
-                .child()
-                .and_downcast::<ItemRow>()
-                .expect("Needs to be ItemTile");
+            let song_row = list_item.child().and_downcast::<ItemRow>().unwrap();
             song_row.reset_bindings();
         });
 
