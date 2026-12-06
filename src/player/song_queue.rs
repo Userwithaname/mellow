@@ -4,14 +4,13 @@ use gst::ClockTime;
 use std::fs;
 use std::sync::Arc;
 
-use crate::excuses::EXP_RX;
 use crate::library::{
     Albums, Artists, Library, Songs, SortedArtists, ToQueue, ToShuffledQueue, library_tx,
 };
 use crate::player::{PlayerRequest, QueueItem, player_tx};
 use crate::ui::{StartupQueueChoice, UpdateUI, ui_tx};
-use crate::util::{ReorderVecExt, write_file_create_dir_all};
-use crate::{queue_file, shuffled_queue_file, songs_file};
+use crate::util::ReorderVecExt;
+use crate::util::fs::{queue_file, shuffled_queue_file, songs_file, write_file_with_opt_backup};
 
 pub struct SongQueue {
     songs: Vec<QueueItem>,
@@ -125,14 +124,6 @@ impl SongQueue {
         self.index
     }
 
-    /// Locates a song within the `shuffled` vec and returns its index
-    #[inline]
-    #[must_use]
-    pub fn shuffled_index(&self, index: usize) -> Option<usize> {
-        // NOTE: This function is unused. Should it be removed?
-        (0..self.shuffled.len()).find(|i| self.shuffled[*i] == index)
-    }
-
     /// Turns an index from `shuffled` into one which can be used with `songs`.
     /// If the shuffle mode is off, the input index is returned.
     ///
@@ -166,7 +157,6 @@ impl SongQueue {
     #[inline]
     pub fn load_new(&mut self, queue: Vec<QueueItem>, shuffled: Option<Vec<usize>>) {
         self.songs = queue;
-        self.repeat = false;
         if let Some(shuffled) = shuffled {
             self.shuffle = true;
             match shuffled.is_empty() {
@@ -177,17 +167,7 @@ impl SongQueue {
             self.shuffle = false;
         }
         self.ui_update_shuffle();
-        self.ui_update_repeat();
         self.ui_close_queue_subpage();
-    }
-
-    /// Restarts the queue from the beginning
-    /// Playback state has to be manually updated
-    ///
-    /// # Panics
-    /// The function panics if the player channel receiver is closed
-    pub fn restart_queue(&mut self) {
-        player_tx().send(PlayerRequest::SkipTo(0)).expect(EXP_RX);
     }
 
     /// Creates a vec of random indexes for the shuffle mode
@@ -219,15 +199,6 @@ impl SongQueue {
             let rand_index = fastrand::usize(start..self.shuffled.len());
             self.shuffled.swap(i, rand_index);
         }
-    }
-
-    /// Removes all songs from the queue except the currently playing one
-    pub fn clear_queue(&mut self) {
-        let current_song = self.remove(self.current_index());
-        self.songs = vec![current_song];
-        self.shuffled = vec![0];
-        self.ui_update_queue();
-        self.ui_close_queue_subpage();
     }
 
     /// Moves a song in the queue from `from` to `to`
@@ -303,13 +274,6 @@ impl SongQueue {
         }
     }
 
-    /// Adds an item to the end of the queue
-    pub fn add(&mut self, item: QueueItem) {
-        self.songs.push(item);
-        self.shuffled.push(self.len() - 1);
-        self.ui_update_queue();
-    }
-
     /// Appends multiple items to the end of the current queue
     pub fn append(&mut self, items: &[QueueItem]) {
         self.songs.extend_from_slice(items);
@@ -330,9 +294,9 @@ impl SongQueue {
     pub fn remove(&mut self, index: usize) -> QueueItem {
         let previous = if self.shuffle {
             let target = self.shuffled[index];
-            for i in 0..index {
-                if self.shuffled[i] > target {
-                    self.shuffled[i] -= 1;
+            for index in self.shuffled.iter_mut().take(index) {
+                if *index > target {
+                    *index -= 1;
                 }
             }
             for i in index + 1..self.shuffled.len() {
@@ -354,9 +318,10 @@ impl SongQueue {
             } else if index == self.len() {
                 if index == 0 {
                     // Clear the currently displayed song info in the UI if the queue is now empty
-                    let _ = ui_tx().send_blocking(UpdateUI::SongInfo {
+                    UpdateUI::SongInfo {
                         item: QueueItem::new_stopper(false),
-                    });
+                    }
+                    .send();
                 } else {
                     self.index = match self.repeat {
                         true => 0,
@@ -372,15 +337,6 @@ impl SongQueue {
     pub fn remove_current(&mut self) -> QueueItem {
         self.pending_track = true;
         self.remove(self.index)
-    }
-
-    /// Removes all queued songs after the provided index
-    /// Index depends on shuffle mode (use `ordered_queue()` index)
-    pub fn remove_all_after_index(&mut self, index: usize) {
-        while self.len() > index + 1 {
-            self.remove(self.len() - 1);
-        }
-        self.ui_update_queue();
     }
 
     /// Returns `true` if the current song is first in the queue
@@ -424,10 +380,7 @@ impl SongQueue {
 
     /// Enables or disables shuffle mode for the queue
     pub fn set_shuffle(&mut self, shuffle: bool) {
-        // TODO: Keep stoppers in the same place in the queue when toggling shuffle
-        if self.shuffle == shuffle {
-            return;
-        }
+        // IDEA: Keep stoppers in the same place in the queue when toggling shuffle
         if !shuffle && !self.is_empty() {
             self.index = self.current_index();
         }
@@ -448,12 +401,11 @@ impl SongQueue {
 
     /// Enables or disables repeat mode for the queue
     pub fn set_repeat(&mut self, repeat: bool) {
-        if self.repeat == repeat {
-            return;
-        }
         self.repeat = repeat;
         self.ui_update_repeat();
-        self.ui_update_queue();
+        if !self.is_empty() {
+            self.ui_update_queue();
+        }
     }
 
     /// Returns the current repeat mode for the queue
@@ -468,7 +420,7 @@ impl SongQueue {
     ///
     /// Call this before performing the action to remember the queue state for undo
     #[inline]
-    pub fn create_snapshot_for_action(&mut self, action: UndoAction) {
+    pub fn create_undo_snapshot(&mut self, action: UndoAction) {
         self.snapshot = Some(QueueSnapshot::create(self, action));
     }
     /// Reverts the queue to a prior state in `self.snapshot`
@@ -497,15 +449,14 @@ impl SongQueue {
     /// For proper behavior, only call this function after the
     /// library has successfully been built
     pub fn validate_file_paths(&mut self) {
-        let mut missing_items = Vec::new();
-        for (index, item) in self.songs.iter().enumerate() {
-            if let QueueItem::Song(song) = item
-                && (!song.is_within_library() || !song.path.exists())
-            {
-                song.set_album(None);
-                missing_items.push(index);
-            }
-        }
+        let missing_items: Box<[usize]> = (self.songs.iter().enumerate())
+            .filter_map(|(index, item)| match item {
+                QueueItem::Song(song) if !song.is_within_library() || !song.path.exists() => {
+                    Some(index)
+                }
+                _ => None,
+            })
+            .collect();
         if missing_items.is_empty() {
             return;
         }
@@ -513,6 +464,7 @@ impl SongQueue {
         let queue = self.songs.clone();
         let playing_index = self.index;
         Library::run_library_task(library_tx(), move |library| {
+            let ui_tx = ui_tx();
             let moved = (missing_items.into_iter())
                 .filter_map(|index| {
                     // SAFETY: Explained inside the block
@@ -520,74 +472,65 @@ impl SongQueue {
                         queue
                             // SAFETY: `missing_items` (`index`) is built using `.enumerate`
                             // (`queue` is assigned from `self.songs.clone()`, which could
-                            // not have changed because the song queue is single-threaded)
+                            // not have changed because `&mut self` is an exclusive refrence)
                             .get_unchecked(index)
-                            // SAFETY: The above loop returns early if item is not a song
+                            // SAFETY: `missing_items` indexes are checked when initializing
                             .as_song_unchecked()
                     };
-                    let new_song = song.info().load_basic_and(|new_song_info| {
-                        library.artists().locate_song_by_info(new_song_info)
-                    })?;
+                    let new_song =
+                        (library.artists()).locate_song_by_info(song.inspect_basic().as_ref()?)?;
 
-                    let ui_tx = ui_tx();
                     if index == playing_index {
                         // If the currently playing song has been moved, there is likely an
                         // error shown in the interface; dismissing if found
-                        let _ = ui_tx.send_blocking(UpdateUI::DismissNotifications);
+                        UpdateUI::DismissNotifications.send_with(ui_tx);
+                        UpdateUI::Notification(
+                            "Moved file has been successfully located".to_owned(),
+                            None,
+                        )
+                        .send_with(ui_tx);
                     }
 
                     // Causes any open subpages to be redrawn
-                    let _ = ui_tx.send_blocking(UpdateUI::Progress(None));
+                    UpdateUI::Progress(None).send_with(ui_tx);
 
-                    Some((index, QueueItem::from_song(&new_song)))
+                    Some((index, QueueItem::Song(new_song)))
                 })
                 .collect();
-            let _ = player_tx().send(PlayerRequest::ReplaceItems(moved));
+            PlayerRequest::ReplaceItems(moved).send();
         });
     }
 
     /// Updates the UI with the current queue shuffle mode setting
-    ///
-    /// # Panics
-    /// The function panics if the UI channel receiver is closed
     #[inline]
     fn ui_update_shuffle(&self) {
         #[cfg(feature = "verbose-logs")]
         println!("ui_update_shuffle(): {}", self.shuffle);
-        (ui_tx().send_blocking(UpdateUI::Shuffle(self.shuffle))).expect(EXP_RX);
+        UpdateUI::Shuffle(self.shuffle).send();
     }
 
     /// Updates the UI with the current queue repeat mode setting
-    ///
-    /// # Panics
-    /// The function panics if the UI channel receiver is closed
     #[inline]
     fn ui_update_repeat(&self) {
         #[cfg(feature = "verbose-logs")]
         println!("ui_update_repeat(): {}", self.repeat);
-        (ui_tx().send_blocking(UpdateUI::Repeat(self.repeat))).expect(EXP_RX);
+        UpdateUI::Repeat(self.repeat).send();
     }
 
     /// Updates the UI with the current queue
-    ///
-    /// # Panics
-    /// The function panics if the UI channel receiver is closed
     #[inline]
     pub fn ui_update_queue(&mut self) {
         #[cfg(feature = "verbose-logs")]
         println!("ui_update_queue()");
-        (ui_tx().send_blocking(UpdateUI::SetQueue {
+        UpdateUI::SetQueue {
             queue: self.ordered_queue(),
             playing_index: self.index,
-        }))
-        .expect(EXP_RX);
+        }
+        .send();
         self.last_ui_index = self.index;
     }
 
     /// Updates the UI with the current queue index
-    ///
-    /// # Panics
-    /// The function panics if the UI channel receiver is closed
     #[inline]
     pub fn ui_update_queue_index(&mut self) {
         if self.index == self.last_ui_index {
@@ -595,45 +538,37 @@ impl SongQueue {
         }
         #[cfg(feature = "verbose-logs")]
         println!("ui_update_queue_index(): {}", self.index);
-        (ui_tx().send_blocking(UpdateUI::SetQueueIndex(self.index))).expect(EXP_RX);
+        UpdateUI::SetQueueIndex(self.index).send();
         self.last_ui_index = self.index;
     }
 
     /// Closes the UI queue subpage if visible
-    ///
-    /// # Panics
-    /// The function panics if the UI channel receiver is closed
     #[inline]
     fn ui_close_queue_subpage(&self) {
         #[cfg(feature = "verbose-logs")]
         println!("ui_close_queue_subpage()");
-        (ui_tx().send_blocking(UpdateUI::CloseQueueSubpage)).expect(EXP_RX);
+        UpdateUI::CloseQueueSubpage.send();
     }
 
     /// Attempts to correct the queue subpage item index if open,
     /// or closes it
-    ///
-    /// # Panics
-    /// The function panics if the UI channel receiver is closed
     #[inline]
     pub fn ui_validate_queue_subpage_index(&self) {
         #[cfg(feature = "verbose-logs")]
         println!("ui_validate_queue_subpage_index()");
-        ui_tx()
-            .send_blocking(UpdateUI::ValidateQueueSubpageIndex)
-            .expect(EXP_RX);
+        UpdateUI::ValidateQueueSubpageIndex.send();
     }
 
     /// Serializes `self.queue` to a file on disk, or removes
     /// the file if `remember` is `false`
     ///
     /// # Panics
-    /// The function panics if `CONFIG_DIR` is unititialized
+    /// The function panics if any song path is not valid UTF-8
     #[inline]
     pub fn save_queue(&self, remember: bool, time_ms: Option<u64>) {
-        let queue_file = queue_file();
+        let queue_file = &queue_file();
         if !remember {
-            let _ = fs::remove_file(&queue_file);
+            let _ = fs::remove_file(queue_file);
             return;
         }
         let contents = self.index.to_string()
@@ -646,36 +581,35 @@ impl SongQueue {
             + "\n"
             + (self.songs.iter())
                 .map(|item| match item {
-                    QueueItem::Song(song) => song.info().path().to_str().unwrap().to_owned() + "\n",
+                    QueueItem::Song(song) => song.path.to_str().unwrap().to_owned() + "\n",
                     QueueItem::Stopper(stopper) => match stopper.should_close_player() {
                         false => String::from("Pause\n"),
                         true => String::from("Close Player\n"),
                     },
                 })
                 .collect::<String>()
-                .trim();
-        match write_file_create_dir_all(&queue_file, contents) {
-            Ok(()) => println!("Song queue state successfully written to disk"),
+                .trim_end();
+        match write_file_with_opt_backup(queue_file, contents) {
+            Ok(true) => println!("Song queue has been successfully written to disk"),
+            Ok(false) => println!("Song queue not written since nothing has changed"),
             Err(e) => eprintln!("Problems writing queue state: {e}"),
         }
     }
     /// Saves `self.shuffled` queue to a file on disk, or
     /// removes the file if `remember` is `false`
-    ///
-    /// # Panics
-    /// The function panics if `CONFIG_DIR` is unititialized
     #[inline]
     pub fn save_shuffled_queue(&self, remember: bool) {
-        let shuffled_file = shuffled_queue_file();
+        let shuffled_file = &shuffled_queue_file();
         if !(self.shuffle && remember) {
-            let _ = fs::remove_file(&shuffled_file);
+            let _ = fs::remove_file(shuffled_file);
             return;
         }
         let contents = (self.shuffled.iter())
             .map(|index| index.to_string() + "\n")
             .collect::<String>();
-        match fs::write(&shuffled_file, contents.trim()) {
-            Ok(()) => println!("Shuffled song queue successfully written to disk"),
+        match write_file_with_opt_backup(shuffled_file, contents.trim_end()) {
+            Ok(true) => println!("Shuffled song queue has been successfully written to disk"),
+            Ok(false) => println!("Shuffled song queue not written since nothing has changed"),
             Err(e) => eprintln!("Problems writing queue state: {e}"),
         }
     }
@@ -685,7 +619,7 @@ impl SongQueue {
     /// - Using all songs from the library, unless none are available
     ///
     /// # Errors
-    /// Function may error if the player or UI channel receiver is closed
+    /// Function may error if the player channel is closed
     #[inline]
     pub fn init_queue(
         library: &Library,
@@ -700,24 +634,29 @@ impl SongQueue {
             && let queue = library.songs_from_paths(lines)
             && !queue.is_empty()
         {
-            let shuffled = match shuffle.parse::<bool>() {
-                Ok(true) if let Ok(shuffled) = fs::read_to_string(shuffled_queue_file()) => {
-                    Some((shuffled.lines().filter_map(|line| line.trim().parse().ok())).collect())
-                }
-                _ => None,
-            };
-
             let player_tx = player_tx();
-            player_tx.send(PlayerRequest::LoadQueue {
+            if repeat.parse().unwrap_or_default() {
+                PlayerRequest::SetRepeat(true).send_with(player_tx);
+            }
+            let shuffled = if shuffle.parse().unwrap_or_default()
+                && let Ok(shuffled) = fs::read_to_string(shuffled_queue_file()).map(|shuffled| {
+                    (shuffled.lines().filter_map(|line| line.trim().parse().ok()))
+                        .collect::<Vec<usize>>()
+                })
+                && !shuffled.is_empty()
+            {
+                Some(shuffled)
+            } else {
+                None
+            };
+            PlayerRequest::LoadQueue {
                 queue,
                 shuffled,
                 track,
-            })?;
-            if let Ok(time) = time.parse() {
-                let _ = player_tx.send(PlayerRequest::SeekToTime(ClockTime::from_mseconds(time)));
             }
-            if repeat.parse().unwrap_or_default() {
-                let _ = player_tx.send(PlayerRequest::SetRepeat(true));
+            .send_with(player_tx);
+            if let Ok(time) = time.parse() {
+                PlayerRequest::SeekToTime(ClockTime::from_mseconds(time)).send_with(player_tx);
             }
 
             return Ok(());
@@ -739,49 +678,44 @@ impl SongQueue {
     /// Panics if either the player or UI channel is closed
     fn init_by_startup_choice(library: &mut Library, queue_startup_choice: StartupQueueChoice) {
         fn play_songs(songs: &Songs, shuffle: bool) {
-            player_tx()
-                .send(PlayerRequest::LoadQueue {
-                    queue: songs.to_queue(),
-                    shuffled: match shuffle {
-                        true => Some(vec![]),
-                        false => None,
-                    },
-                    track: 0,
-                })
-                .expect(EXP_RX);
+            PlayerRequest::LoadQueue {
+                queue: songs.to_queue(),
+                shuffled: match shuffle {
+                    true => Some(vec![]),
+                    false => None,
+                },
+                track: 0,
+            }
+            .send();
         }
         fn play_albums(albums: &Albums, shuffled: bool) {
-            player_tx()
-                .send(PlayerRequest::LoadQueue {
-                    queue: match shuffled {
-                        true => albums.to_shuffled_queue(),
-                        false => albums.to_queue(),
-                    },
-                    shuffled: None,
-                    track: 0,
-                })
-                .expect(EXP_RX);
+            PlayerRequest::LoadQueue {
+                queue: match shuffled {
+                    true => albums.to_shuffled_queue(),
+                    false => albums.to_queue(),
+                },
+                shuffled: None,
+                track: 0,
+            }
+            .send();
         }
         fn play_artists(artists: &Artists, shuffled: bool) {
-            player_tx()
-                .send(PlayerRequest::LoadQueue {
-                    queue: match shuffled {
-                        true => artists.to_shuffled_queue(),
-                        false => artists.to_queue(),
-                    },
-                    shuffled: None,
-                    track: 0,
-                })
-                .expect(EXP_RX);
+            PlayerRequest::LoadQueue {
+                queue: match shuffled {
+                    true => artists.to_shuffled_queue(),
+                    false => artists.to_queue(),
+                },
+                shuffled: None,
+                track: 0,
+            }
+            .send();
         }
 
         match queue_startup_choice {
-            _ if library.is_empty() => ui_tx()
-                .send_blocking(UpdateUI::OpenSheet(true))
-                .expect(EXP_RX),
+            _ if library.is_empty() => UpdateUI::OpenSheet(true).send(),
             StartupQueueChoice::RestoreQueue => {
                 if fs::exists(songs_file()).unwrap_or_default() {
-                    (ui_tx().send_blocking(UpdateUI::OpenSheet(true))).expect(EXP_RX);
+                    UpdateUI::OpenSheet(true).send();
                 } else {
                     // Load all songs into queue on first launch
                     library.run_on_songs_set(Box::new(|songs| play_songs(songs, false)));
@@ -814,7 +748,7 @@ impl SongQueue {
                 }));
             }
             StartupQueueChoice::EmptyQueue => {
-                (ui_tx().send_blocking(UpdateUI::OpenSheet(true))).expect(EXP_RX);
+                UpdateUI::OpenSheet(true).send();
             }
         }
     }

@@ -1,14 +1,15 @@
 use adw::{prelude::*, subclass::prelude::*};
+use core::sync::atomic::Ordering;
 use gdk::{DragAction, FileList};
 use gio::Settings;
 use glib::Object;
 use gtk::{Orientation, gdk, gio, glib};
 use std::time::Instant;
 
-use crate::excuses::{EXP_INIT, EXP_RX};
-use crate::library::{LibraryRequest, library_tx};
-use crate::player::{PlayerRequest, player_tx};
-use crate::ui::{Application, UpdateUI, actions::WindowActions, ui_tx};
+use crate::excuses::EXP_INIT;
+use crate::library::{LibraryRequest, library_tx, song};
+use crate::player::PlayerRequest;
+use crate::ui::{Application, UpdateUI, actions::WindowActions};
 use crate::util::serialize_list;
 
 pub mod imp;
@@ -22,21 +23,15 @@ glib::wrapper! {
 }
 
 impl Window {
+    /// Constructs a new `Window` instance
+    ///
+    /// Call `load_and_init` to complete initialization
     #[inline]
     #[must_use]
-    pub fn new(app: &Application, settings: Settings) -> Self {
+    pub fn new(app: &Application, size: (i32, i32)) -> Self {
         let window: Self = Object::builder().property("application", app).build();
-
-        let imp = window.imp();
-
-        // Settings page has to be initialized before `load_and_setup_actions()`
-        imp.init_settings_page(app.style_manager());
-
-        window.load_and_setup_actions(&settings);
-        window.setup_drop_files();
-
-        let _ = imp.settings.set(settings);
-
+        window.imp().init_settings_page(app.style_manager());
+        window.set_default_size(size.0, size.1);
         window
     }
 
@@ -48,8 +43,7 @@ impl Window {
     /// Sets up functionality to accept external file drops
     ///
     /// # Panics
-    /// The function panics if the file path is not valid UTF-8,
-    /// or if the library channel is closed
+    /// The function panics if any file path is not valid UTF-8
     #[inline]
     fn setup_drop_files(&self) {
         let drop_target =
@@ -57,10 +51,12 @@ impl Window {
         let drop_overlay = self.imp().drop_overlay.get();
         // TODO: Only show overlay for supported files
         drop_target.connect_accept({
+            let window = self.to_owned();
             let drop_overlay = drop_overlay.clone();
             move |_, _| {
-                drop_overlay.set_visible(true);
-                true
+                let accept = window.dialogs().n_items() == 0 && window.focus_child().is_none();
+                drop_overlay.set_visible(accept);
+                accept
             }
         });
         drop_target.connect_leave(move |_| drop_overlay.set_visible(false));
@@ -68,9 +64,7 @@ impl Window {
             let files = (value.get::<FileList>().unwrap().files().iter())
                 .map(|file| file.path().unwrap())
                 .collect();
-            library_tx()
-                .send(LibraryRequest::QueueFromPaths(files))
-                .expect(EXP_RX);
+            LibraryRequest::QueueFromPaths(files).send();
             true
         });
         self.add_controller(drop_target);
@@ -92,12 +86,9 @@ impl Window {
     /// for shutdown, uninitializing various components
     ///
     /// # Errors
-    /// The function errors if a `gio::Settings` value cannot be saved
-    ///
-    /// # Panics
-    /// The function panics if either the library or player channel is closed
+    /// The function errors if a `gio::Settings` value could not be set
     pub fn save_and_uninit(&self) -> Result<(), glib::error::BoolError> {
-        let _ = ui_tx().send_blocking(UpdateUI::Uninit);
+        UpdateUI::Uninit.send();
 
         let imp = self.imp();
         let settings_page = &imp.settings_page;
@@ -105,9 +96,9 @@ impl Window {
         let remember_time = settings_page.remembers_time();
 
         let library_tx = library_tx();
-        (library_tx.send(LibraryRequest::CancelRebuild(Instant::now()))).expect(EXP_RX);
-        let _ = library_tx.send(LibraryRequest::Uninit);
-        let _ = player_tx().send(PlayerRequest::Uninit(remember_queue, remember_time));
+        LibraryRequest::CancelRebuild(Instant::now()).send_with(library_tx);
+        LibraryRequest::Uninit.send_with(library_tx);
+        PlayerRequest::Uninit(remember_queue, remember_time).send();
 
         imp.albums_page.uninit();
         imp.songs_page.uninit();
@@ -122,6 +113,11 @@ impl Window {
         settings.set_boolean("adaptive-colors", settings_page.adaptive_colors())?;
         settings.set_enum("color-scheme", settings_page.color_scheme().cast_signed())?;
         settings.set_string("directories", &serialize_list(&settings_page.directories()))?;
+
+        settings.set_boolean(
+            "thumbnail-caching",
+            song::ENABLE_THUMBNAIL_CACHE.load(Ordering::Relaxed),
+        )?;
 
         settings.set_string(
             "songs-sort",
@@ -143,25 +139,27 @@ impl Window {
         Ok(())
     }
 
-    /// Loads the application settings and sets up `gio` actions
+    /// Loads the settings and initializes the application window
     #[inline]
-    fn load_and_setup_actions(&self, settings: &Settings) {
+    pub fn load_and_init(&self, settings: Settings) {
         let imp = self.imp();
         let settings_page = &imp.settings_page;
 
-        // Slider callback `change_value` doesn't work for `set_value()`,
+        // Slider callback `change-value` doesn't work for `set_value()`,
         // so the volume has to be set manually before setting the slider
         let volume = settings.double("volume");
-        settings_page
-            .imp()
-            .handle_set_volume(gtk::ScrollType::Jump, volume);
+        (settings_page.imp()).handle_set_volume(gtk::ScrollType::Jump, volume);
         settings_page.set_volume(volume);
+
         settings_page.set_gapless(settings.boolean("gapless"));
         settings_page.set_play_in_background(settings.boolean("play-in-background"));
         settings_page.set_startup_queue(settings.enum_("startup-queue").into());
         settings_page.set_remember_time(settings.boolean("remember-time"));
         settings_page.set_adaptive_colors(settings.boolean("adaptive-colors"));
         settings_page.set_color_scheme(settings.enum_("color-scheme").cast_unsigned());
+
+        song::ENABLE_THUMBNAIL_CACHE
+            .store(settings.boolean("thumbnail-caching"), Ordering::Relaxed);
 
         let songs_sort = settings.string("songs-sort");
         let albums_sort = settings.string("albums-sort");
@@ -176,9 +174,9 @@ impl Window {
             .set_shuffle(settings.boolean("albums-shuffle"));
         imp.artists_page
             .set_shuffle(settings.boolean("artists-shuffle"));
-
-        self.set_default_size(settings.int("window-width"), settings.int("window-height"));
+        let _ = imp.settings.set(settings);
 
         self.setup_actions(&songs_sort, &albums_sort, &artists_sort);
+        self.setup_drop_files();
     }
 }

@@ -1,28 +1,31 @@
 use core::error::Error;
+use core::sync::atomic::{AtomicBool, Ordering};
 use gdk::{gdk_pixbuf::Pixbuf, prelude::*};
 use gtk::{gdk, gio, glib};
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::sync::{TryLockError, TryLockResult};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lofty::file::TaggedFile;
 use lofty::prelude::*;
 use lofty::probe::Probe;
+use lofty::tag::Tag;
 
-use crate::cache_dir;
 use crate::library::lyrics::Lyrics;
 use crate::library::song_rating::{Ratable, SongRating};
 use crate::library::tag_list::{Taggable, Tags};
 use crate::library::unload_unused::{UnloadUnused, UsedBy};
 use crate::library::{Album, SharedAlbum, tag_list};
-use crate::util::hint::{cold, cold_expression, unlikely};
-use crate::util::{
-    deserialize, deserialize_list, serialize, serialize_list, visit_dir, write_file_create_dir_all,
-};
+use crate::util::fs::{cache_dir, visit_dir, write_file_create_dir_all};
+use crate::util::hint::cold;
+use crate::util::sequential_tasks::sequential_tasks;
+use crate::util::{deserialize, deserialize_list, serialize, serialize_list};
+
+pub static ENABLE_THUMBNAIL_CACHE: AtomicBool = AtomicBool::new(false);
 
 pub struct Song {
     album: Mutex<Option<SharedAlbum>>,
@@ -34,37 +37,20 @@ pub struct Song {
 }
 
 pub type SharedSong = Arc<Song>;
-pub trait SharedSongExt {
-    fn from_path(path: PathBuf) -> SharedSong;
-    fn deserialize(data: &str) -> Option<SharedSong>;
-}
-impl SharedSongExt for SharedSong {
-    /// Constructs a new `SharedSong` from a file path
-    #[inline]
-    fn from_path(path: PathBuf) -> SharedSong {
-        Arc::new(Song::from_path(path))
-    }
-    /// Constructs a new `SharedSong` using serialized data
-    /// Returns `Some` on successful load, or `None`
-    #[inline]
-    fn deserialize(data: &str) -> Option<SharedSong> {
-        Song::deserialize(data).map_or_else(|_| None, |song| Some(Arc::new(song)))
-    }
-}
 impl Ratable for SharedSong {
     fn get_rating(&self) -> SongRating {
-        self.info().user().rating
+        self.user().rating
     }
     fn set_rating(&self, rating: SongRating) {
-        self.info().set_rating(rating);
+        Song::set_rating(self, rating);
     }
 }
 impl Taggable for SharedSong {
     fn get_tags(&self) -> Box<[String]> {
-        self.info().user().tags().into()
+        self.user().tags().into()
     }
-    fn add_tag(&self, tag: String) {
-        self.info().user().add_tag(
+    fn add_tag(&self, tag: &str) {
+        self.user().add_tag(
             tag,
             &mut (self.album.lock().unwrap().as_ref())
                 .unwrap() // Panic if `album` is not assigned on `self`
@@ -73,7 +59,7 @@ impl Taggable for SharedSong {
         );
     }
     fn remove_tag(&self, tag: &str) {
-        self.info().user().remove_tag(
+        self.user().remove_tag(
             tag,
             &mut (self.album.lock().unwrap().as_ref())
                 .unwrap() // Panic if `album` is not assigned on `self`
@@ -82,82 +68,82 @@ impl Taggable for SharedSong {
         );
     }
     fn has_tag(&self, tag: &str) -> bool {
-        self.info().user().tags.find(tag).is_ok()
+        self.user().tags.find(tag).is_ok()
     }
 }
 
-#[derive(Debug)]
-struct DeserializeSongError;
+// TODO: Improve naming of info functions now that `SongInfoLoader` is gone
 
-impl<'s> Song {
-    /// Constructs a new `Song` from a file path
+impl Song {
+    /// Constructs a new `SharedSong` from a file path
     #[inline]
     #[must_use]
-    fn from_path(path: PathBuf) -> Song {
-        Song {
+    pub fn from_path(path: PathBuf) -> SharedSong {
+        Arc::new(Song {
             album: Mutex::new(None),
             path,
             info: RwLock::new(None),
             user_info: Mutex::new(UserSongInfo::new()),
             detailed_info: RwLock::new(None),
             thumbnail: RwLock::new(UnloadUnused::default()),
-        }
+        })
     }
 
     /// Returns a `String` containing serialized song info,
     /// which can be used with the `deserialize()` method
+    ///
     /// If the song info is not loaded, only the user info
     /// is serialized
     ///
     /// # Panics
-    /// Panics if `Path::to_str` conversion fails
+    /// Panics if the song path is not valid UTF-8
     #[inline]
     #[must_use]
     pub fn serialize(&self) -> String {
-        let info = self.info();
         let path = self.path.to_str().unwrap();
-        let user_info = info.user().clone();
-        (info.inspect_basic().as_ref()).map_or_else(
-            || {
-                serialize! {
-                    path => "path",
-                    user_info.added => "added",
-                    0 => "modified",
-                    user_info.play_count => "play_count",
-                    user_info.rating => "rating",
-                    serialize_list(&user_info.tags) => "tags",
-                }
+        let user_info = self.user();
+        let tags = serialize_list(user_info.tags());
+        match *self.inspect_basic() {
+            Some(ref info) => serialize! {
+                path => "path",
+                info.title => "title",
+                info.album => "album",
+                info.artist => "artist",
+                info.album_artist => "album_artist",
+                info.track => "track",
+                info.disc => "disc",
+                info.year => "year",
+                info.duration_ms => "duration",
+                user_info.added => "added",
+                user_info.modified => "modified",
+                user_info.play_count => "play_count",
+                user_info.rating => "rating",
+                tags => "tags",
             },
-            |info| {
-                serialize! {
-                    path => "path",
-                    info.title => "title",
-                    info.album => "album",
-                    info.artist => "artist",
-                    info.album_artist => "album_artist",
-                    info.track => "track",
-                    info.disc => "disc",
-                    info.year => "year",
-                    info.duration_ms => "duration",
-                    user_info.added => "added",
-                    user_info.modified => "modified",
-                    user_info.play_count => "play_count",
-                    user_info.rating => "rating",
-                    serialize_list(&user_info.tags) => "tags",
-                }
+            None => serialize! {
+                path => "path",
+                user_info.added => "added",
+                0 => "modified",
+                user_info.play_count => "play_count",
+                user_info.rating => "rating",
+                tags => "tags",
             },
-        )
+        }
     }
 
-    /// Constructs a new `Song` instance using the serialized song info `data`
+    /// Constructs a new `SharedSong` from the serialized `data`
     ///
-    /// # Panics
-    /// - If a value cannot be parsed into the required type
+    /// At the minimum, a non-empty `path` field must be present within `data`,
+    /// otherwise this function returns an error
     ///
-    /// # Errors
-    /// - If the `uri` field is missing from the `data`
+    /// To support upgrading from versions 0.2.2 or older, the `uri` field is
+    /// allowed as a substitute for `path`, which the library will then convert
+    /// to a proper `path`. If both fields are present, `uri` takes precedence.
+    ///
+    /// Returns `None` if neither `path` nor `uri` field is present in the `data`
     #[inline]
-    fn deserialize(data: &str) -> Result<Song, DeserializeSongError> {
+    #[must_use]
+    pub fn deserialize(data: &str) -> Option<SharedSong> {
         let mut path = "";
         let mut info = SongInfo::default();
         let mut user_info = UserSongInfo::default();
@@ -182,11 +168,11 @@ impl<'s> Song {
             }
         }
 
-        if unlikely(path.is_empty()) {
-            return Err(DeserializeSongError);
+        if path.is_empty() {
+            return cold(None);
         }
 
-        Ok(Song {
+        Some(Arc::new(Song {
             album: Mutex::new(None),
             path: PathBuf::from(path),
             info: RwLock::new(match user_info.modified {
@@ -196,7 +182,7 @@ impl<'s> Song {
             user_info: Mutex::new(user_info),
             detailed_info: RwLock::new(None),
             thumbnail: RwLock::new(UnloadUnused::default()),
-        })
+        }))
     }
 
     /// Returns the song file URI, which can be used by `GStreamer`
@@ -233,7 +219,7 @@ impl<'s> Song {
         *self.album.lock().unwrap() = album;
     }
 
-    /// Checks whether the song is known to the library
+    /// Returns `true` if this song is accessible from the library
     ///
     /// # Panics
     /// The function panics if the `album`'s `Mutex` is poisoned
@@ -243,43 +229,15 @@ impl<'s> Song {
         self.get_album().is_some()
     }
 
-    /// Returns a `SongInfoLoader`, which can be used to access information
-    /// about the file and song. Tags are loaded on-demand, and remain in
-    /// memory until the respective `unload` or `take` method is called.
-    #[inline]
-    #[must_use]
-    pub const fn info(&'s self) -> SongInfoLoader<'s> {
-        SongInfoLoader {
-            path: &self.path,
-            info: &self.info,
-            user_info: &self.user_info,
-            detailed_info: &self.detailed_info,
-            thumbnail: &self.thumbnail,
-            tagged: None,
-        }
-    }
-}
-
-// TODO: Move the `SongInfoLoader` (and info structs?) into separate module(s)
-
-pub struct SongInfoLoader<'i> {
-    path: &'i PathBuf,
-    info: &'i RwLock<Option<SongInfo>>,
-    user_info: &'i Mutex<UserSongInfo>,
-    detailed_info: &'i RwLock<Option<DetailedSongInfo>>,
-    thumbnail: &'i RwLock<UnloadUnused<gdk::Texture>>,
-    tagged: Option<TaggedFile>,
-}
-
-impl SongInfoLoader<'_> {
-    /// Whether the two `SongInfoLoader`s are likely to belong to the same `Song`
+    /// Returns `true` if `self` and `other` are likely to be duplicates of each other
     ///
-    /// Note: if either `SongInfo` is not loaded, equality is determined using the
-    /// file path only. For more accurate matching, calling `load_basic` beforehand
-    /// might be preferable.
+    /// - For accurate matching, song info on both `Song`s is expected to be loaded prior
+    ///   (they are compared using the `PartialEq` trait implementation on `SongInfo`)
+    /// - If either song info is not loaded, the result is only `true` if the two `Song`s
+    ///   point to the exact same file
     #[inline]
     #[must_use]
-    pub fn matches(&self, other: &SongInfoLoader) -> bool {
+    pub fn matches(&self, other: &Self) -> bool {
         if let (Some(own_info), Some(other_info)) =
             (&*self.inspect_basic(), &*other.inspect_basic())
         {
@@ -302,12 +260,6 @@ impl SongInfoLoader<'_> {
     #[must_use]
     pub fn thumbnail_file_path(&self) -> String {
         [cache_dir(), "thumbnails/", &self.path_hash().to_string()].concat()
-    }
-    /// Returns the song file path
-    #[inline]
-    #[must_use]
-    pub const fn path(&self) -> &PathBuf {
-        self.path
     }
     /// Returns the song filename, including the file extestion
     ///
@@ -378,6 +330,7 @@ impl SongInfoLoader<'_> {
     ///
     /// # Panics
     /// The function panics if the user info `Mutex` is poisoned
+    #[inline]
     pub fn user(&self) -> MutexGuard<'_, UserSongInfo> {
         #[cfg(feature = "verbose-warnings")]
         if self.user_info.try_lock().is_err() {
@@ -455,7 +408,7 @@ impl SongInfoLoader<'_> {
     /// # Panics
     /// The function panics if the basic info `RwLock` is poisoned
     #[inline]
-    pub fn load_basic(&mut self) {
+    pub fn load_basic(&self) {
         #[cfg(feature = "verbose-warnings")]
         if self.info.try_read().is_err() {
             eprintln!(
@@ -463,7 +416,7 @@ impl SongInfoLoader<'_> {
             );
         }
         if self.info.read().unwrap().is_none() {
-            self.assign_basic();
+            drop(self.assign_basic());
         }
     }
     /// Loads the basic song info if needed and runs the given closure
@@ -471,7 +424,7 @@ impl SongInfoLoader<'_> {
     /// # Panics
     /// The function panics if the basic info `RwLock` is poisoned
     #[inline]
-    pub fn load_basic_and<O, F: FnOnce(&SongInfo) -> O>(&mut self, f: F) -> O {
+    pub fn load_basic_and<O, F: FnOnce(&SongInfo) -> O>(&self, f: F) -> O {
         #[cfg(feature = "verbose-warnings")]
         if self.info.try_read().is_err() {
             eprintln!("Note: Blocking on read lock for `load_basic_and`");
@@ -479,14 +432,10 @@ impl SongInfoLoader<'_> {
         if let Some(info) = self.info.read().unwrap().as_ref() {
             return f(info);
         }
-        self.assign_basic();
-        // FIX: Ensure a concurrent unload cannot happen before obtaining the read lock
-        match self.info.read().unwrap().as_ref() {
-            Some(info) => f(info),
-            None => cold_expression! {{
-                eprintln!("BUG: Song info is no longer loaded - retrying");
-                self.load_basic_and(f)
-            }},
+        match *RwLockWriteGuard::downgrade(self.assign_basic()) {
+            Some(ref info) => f(info),
+            // SAFETY: Assigned as `Some` in `assign_basic` with no way to acquire a write lock inbetween
+            None => unsafe { core::hint::unreachable_unchecked() },
         }
     }
     /// Loads the detailed song info if it possible to do so without
@@ -494,42 +443,41 @@ impl SongInfoLoader<'_> {
     ///
     /// # Errors
     /// Returns an error if the info cannot be accessed without blocking
-    ///
-    /// # Panics
-    /// The function panics if the basic info `RwLock` is poisoned
     #[inline]
     pub fn try_load_basic(
-        &mut self,
+        &self,
     ) -> Result<(), TryLockError<RwLockReadGuard<'_, Option<SongInfo>>>> {
         if self.info.try_read()?.is_none() {
-            self.assign_basic();
+            drop(self.assign_basic());
         }
         Ok(())
     }
-    /// Loads the basic song info and assigns it
+    /// Loads the basic song info and assigns it to `self.info` as
+    /// the `Some` variant, then returns its `RwLockWriteGuard`
     ///
     /// # Panics
     /// The function panics if the detailed info `RwLock` is poisoned
     #[inline]
-    fn assign_basic(&mut self) {
+    fn assign_basic(&self) -> RwLockWriteGuard<'_, Option<SongInfo>> {
         #[cfg(feature = "verbose-warnings")]
         if self.detailed_info.try_write().is_err() {
             eprintln!("Note: Blocking on write lock for `assign_basic`");
         }
         let mut info_writer = self.info.write().unwrap();
-        // Check if the info was already loaded by another
+        // Warn if the info was already loaded by another
         // writer while waiting to acquire the write lock
         #[cfg(feature = "verbose-warnings")]
         if info_writer.is_some() {
-            eprintln!("⚠️ Basic song info was loaded twice ({})", line!());
-            return;
+            eprintln!("⚠️ Basic song info was already loaded ({:?})", self.path);
+            return info_writer;
         }
         *info_writer = Some(self.basic_or_default());
+        info_writer
     }
     /// Reads and returns the basic song info from file,
     /// or returns a fallback if unavailable
     #[inline]
-    fn basic_or_default(&mut self) -> SongInfo {
+    fn basic_or_default(&self) -> SongInfo {
         self.load_basic_from_file().unwrap_or_else(|e| {
             eprintln!("Problem loading tags (basic): {:?}: {e}", self.path);
             SongInfo {
@@ -543,42 +491,34 @@ impl SongInfoLoader<'_> {
     /// # Panics
     /// The function panics if the basic info `RwLock` is poisoned
     #[inline]
-    pub fn take_basic(&mut self) -> Option<SongInfo> {
+    pub fn take_basic(&self) -> Option<SongInfo> {
         self.info.write().unwrap().take()
     }
     #[inline]
-    fn load_basic_from_file(&mut self) -> Result<SongInfo, Box<dyn Error>> {
+    fn load_basic_from_file(&self) -> Result<SongInfo, Box<dyn Error>> {
         self.update_modification_time();
-        if self.tagged.is_none() {
-            self.tagged = Some(Probe::read(Probe::open(self.path)?)?);
-        }
-        // SAFETY: Assigned as `Some` on the previous line
-        let tagged = unsafe { self.tagged.as_ref().unwrap_unchecked() };
-        let tag = tagged
-            .primary_tag()
-            .or_else(|| tagged.first_tag())
-            .ok_or("No tags found")?;
-        let properties = tagged.properties();
-
-        Ok(SongInfo {
-            title: tag.title().map_or_else(
-                || self.fallback_title(),
-                |title| match title.trim().is_empty() {
-                    true => self.fallback_title(),
-                    false => title.to_string(),
+        self.do_with_tags(|tagged, tag| {
+            let properties = tagged.properties();
+            SongInfo {
+                title: tag.title().map_or_else(
+                    || self.fallback_title(),
+                    |title| match title.trim().is_empty() {
+                        true => self.fallback_title(),
+                        false => title.to_string(),
+                    },
+                ),
+                album: tag.album().unwrap_or_default().to_string(),
+                artist: tag.artist().unwrap_or_default().to_string(),
+                album_artist: match tag.get_string(ItemKey::AlbumArtist) {
+                    Some(album_artist) => album_artist.to_owned(),
+                    None => tag.artist().unwrap_or_default().to_string(),
                 },
-            ),
-            album: tag.album().unwrap_or_default().to_string(),
-            artist: tag.artist().unwrap_or_default().to_string(),
-            album_artist: match tag.get_string(ItemKey::AlbumArtist) {
-                Some(album_artist) => album_artist.to_owned(),
-                None => tag.artist().unwrap_or_default().to_string(),
-            },
-            track: tag.track().unwrap_or_default(),
-            disc: tag.disk().unwrap_or(1),
-            year: tag.date().unwrap_or_default().year,
-            #[allow(clippy::cast_possible_truncation)]
-            duration_ms: properties.duration().as_millis() as u64,
+                track: tag.track().unwrap_or_default(),
+                disc: tag.disk().unwrap_or(1),
+                year: tag.date().unwrap_or_default().year,
+                #[allow(clippy::cast_possible_truncation)]
+                duration_ms: properties.duration().as_millis() as u64,
+            }
         })
     }
 
@@ -616,9 +556,9 @@ impl SongInfoLoader<'_> {
     /// # Panics
     /// The function panics if the detailed info `RwLock` is poisoned
     #[inline]
-    pub fn load_detailed(&mut self) {
+    pub fn load_detailed(&self) {
         if self.detailed_info.read().unwrap().is_none() {
-            self.assign_detailed();
+            drop(self.assign_detailed());
         }
     }
     /// Loads the detailed song info if needed and runs the given closure
@@ -626,7 +566,7 @@ impl SongInfoLoader<'_> {
     /// # Panics
     /// The function panics if the detailed info `RwLock` is poisoned
     #[inline]
-    pub fn load_detailed_and<O, F: FnOnce(&DetailedSongInfo) -> O>(&mut self, f: F) -> O {
+    pub fn load_detailed_and<O, F: FnOnce(&DetailedSongInfo) -> O>(&self, f: F) -> O {
         #[cfg(feature = "verbose-warnings")]
         if self.detailed_info.try_read().is_err() {
             eprintln!("Note: Blocking on read lock for `load_detailed_and`");
@@ -634,31 +574,29 @@ impl SongInfoLoader<'_> {
         if let Some(info) = self.detailed_info.read().unwrap().as_ref() {
             return f(info);
         }
-        self.assign_detailed();
-        // FIX: Ensure a concurrent unload cannot happen before obtaining the read lock
-        match self.detailed_info.read().unwrap().as_ref() {
-            Some(info) => f(info),
-            None => cold_expression! {{
-                eprintln!("BUG: Detailed song info is no longer loaded - retrying");
-                self.load_detailed_and(f)
-            }},
+        match *RwLockWriteGuard::downgrade(self.assign_detailed()) {
+            Some(ref info) => f(info),
+            // SAFETY: Assigned as `Some` in `assign_detailed` with no way to acquire a write lock inbetween
+            None => unsafe { core::hint::unreachable_unchecked() },
         }
     }
-    /// Loads the detailed song info and assigns it if it is not already loaded
+    /// Loads the detailed song info and assigns it to `self.detailed`
+    /// as the `Some` variant, then returns its `RwLockWriteGuard`
     ///
     /// # Panics
     /// The function panics if the detailed info `RwLock` is poisoned
     #[inline]
-    fn assign_detailed(&mut self) {
+    fn assign_detailed(&self) -> RwLockWriteGuard<'_, Option<DetailedSongInfo>> {
         let mut info_writer = self.detailed_info.write().unwrap();
-        // Check if the info was already loaded by another
+        // Warn if the info was already loaded by another
         // writer while waiting to acquire the write lock
         #[cfg(feature = "verbose-warnings")]
         if info_writer.is_some() {
-            eprintln!("⚠️ Detailed song info was loaded twice ({})", line!());
-            return;
+            eprintln!("⚠️ Detailed song info was already loaded ({:?})", self.path);
+            return info_writer;
         }
         *info_writer = Some(self.detailed_or_default());
+        info_writer
     }
     /// Attempts to read detailed info from tags and returns it,
     /// or returns a default value if it cannot
@@ -666,18 +604,16 @@ impl SongInfoLoader<'_> {
     /// # Panics
     /// Panics if the file path is not valid UTF-8
     #[inline]
-    fn detailed_or_default(&mut self) -> DetailedSongInfo {
+    fn detailed_or_default(&self) -> DetailedSongInfo {
         let file_path = self.path.to_str().unwrap();
-        match self
-            .tagged_file()
-            .map(move |tagged| Self::load_tags_detailed(tagged, file_path))
-        {
+        match self.do_with_tags(|_, tags| Self::load_detailed_from_tags(tags, file_path)) {
             Ok(Ok(result)) => result,
             Err(e) | Ok(Err(e)) => {
                 eprintln!("Problem loading tags (detailed): {:?}: {e}", self.path);
                 DetailedSongInfo {
                     lyrics: Lyrics::default(),
-                    artwork: None,
+                    // Use the thumbnail if available in cache (for temporarily missing files)
+                    artwork: self.read_thumbnail_from_disk().unwrap_or_default(),
                 }
             }
         }
@@ -705,25 +641,29 @@ impl SongInfoLoader<'_> {
         }
     }
 
-    /// Returns a new `TaggedFile` for reading song tags
+    /// Opens this `Song`s file using the `lofty` crate and runs the
+    /// given closure for accessing its tags. Returns the closure's
+    /// output in the `Ok` variant if successful.
+    ///
+    /// # Errors
+    /// Returns an error if tag loading fails
     #[inline]
-    fn tagged_file(&mut self) -> Result<&TaggedFile, Box<dyn Error>> {
-        if self.tagged.is_none() {
-            self.tagged = Some(Probe::open(self.path)?.read()?);
+    fn do_with_tags<F: FnOnce(&TaggedFile, &Tag) -> O, O>(
+        &self,
+        f: F,
+    ) -> Result<O, Box<dyn Error>> {
+        let tagged = Probe::open(&self.path)?.read()?;
+        match tagged.primary_tag().or_else(|| tagged.first_tag()) {
+            Some(tag) => Ok(f(&tagged, tag)),
+            None => Err("No tags found")?,
         }
-        // SAFETY: Assigned as `Some` on the previous line
-        Ok(unsafe { self.tagged.as_ref().unwrap_unchecked() })
     }
 
     #[inline]
-    fn load_tags_detailed(
-        tagged: &TaggedFile,
+    fn load_detailed_from_tags(
+        tag: &lofty::tag::Tag,
         path: &str,
     ) -> Result<DetailedSongInfo, Box<dyn Error>> {
-        let tag = tagged
-            .primary_tag()
-            .or_else(|| tagged.first_tag())
-            .ok_or("No tags found")?;
         Ok(DetailedSongInfo {
             artwork: {
                 let mut artwork_from_file: Option<gdk::Texture> = None;
@@ -762,9 +702,11 @@ impl SongInfoLoader<'_> {
             lyrics: Lyrics::try_parse_synced(
                 fs::read_to_string([path.rsplit_once('.').unwrap().0, ".lrc"].concat())
                     .unwrap_or_else(move |_| {
-                        tag.get_string(ItemKey::Lyrics)
-                            .unwrap_or_default()
-                            .to_owned()
+                        match tag.get_string(ItemKey::Lyrics) {
+                            Some(lyrics) => lyrics,
+                            None => tag.get_string(ItemKey::UnsyncLyrics).unwrap_or_default(),
+                        }
+                        .to_owned()
                     }),
             ),
         })
@@ -802,42 +744,6 @@ impl SongInfoLoader<'_> {
     ) -> TryLockResult<RwLockReadGuard<'_, UnloadUnused<gdk::Texture>>> {
         self.thumbnail.try_read()
     }
-    /// Loads the thumbnail or creates it if necessary
-    ///
-    /// Note: The returned inner `Option` could be `None`
-    /// if the file does not have an artwork available
-    ///
-    /// # Panics
-    /// The function panics if the thumbnail `RwLock` is poisoned
-    #[inline]
-    pub fn load_thumbnail(
-        &mut self,
-        used_by: UsedBy,
-    ) -> RwLockReadGuard<'_, UnloadUnused<gdk::Texture>> {
-        #[cfg(feature = "verbose-warnings")]
-        if self.thumbnail.try_read().is_err() {
-            println!("Note: Blocking on read lock for `load_thumbnail`");
-        }
-        let thumbnail = self.thumbnail.read().unwrap();
-        if thumbnail.is_some() {
-            return thumbnail;
-        }
-        drop(thumbnail);
-
-        #[cfg(feature = "verbose-warnings")]
-        if self.thumbnail.try_write().is_err() {
-            println!("Note: Blocking on write lock for `load_thumbnail`");
-        }
-        (self.thumbnail.write().unwrap()).set_value(
-            match self.read_thumbnail_from_disk() {
-                Ok(thumbnail) => thumbnail,
-                Err(_) => self.create_thumbnail(),
-            },
-            used_by,
-        );
-
-        self.thumbnail.read().unwrap()
-    }
     /// Marks the thumbnail as unused by `unused_by`, and unloads it if
     /// there are no more uses
     ///
@@ -847,7 +753,16 @@ impl SongInfoLoader<'_> {
     pub fn mark_thumbnail_unused_by(&self, used_by: UsedBy) {
         self.thumbnail.write().unwrap().mark_unused_by(used_by);
     }
-    /// Unloads the song's thumbnail from memory and removes it from disk
+    /// Unconditionally unloads the song's thumbnail from this `Song`
+    /// (In most cases, `mark_thumbnail_unused_by` should be preferred)
+    ///
+    /// # Panics
+    /// The function panics if the thumbnail `RwLock` is poisoned
+    #[inline]
+    pub fn unload_thumbnail(&self) {
+        self.thumbnail.write().unwrap().unload_value();
+    }
+    /// Unloads the song's thumbnail from this `Song` and removes it from disk
     ///
     /// # Panics
     /// The function panics if the thumbnail `RwLock` is poisoned
@@ -862,29 +777,92 @@ impl SongInfoLoader<'_> {
     /// is returned.
     ///
     /// # Errors
-    /// The function returns an error if the thumbnail file does not exist
+    /// Returns an error if the thumbnail file could not be read
     #[inline]
     fn read_thumbnail_from_disk(&self) -> Result<Option<gdk::Texture>, Box<dyn Error>> {
         let mut thumbnail_file = fs::File::open(self.thumbnail_file_path())?;
         let mut buffer = Vec::new();
-        thumbnail_file.read_to_end(&mut buffer).unwrap();
+        thumbnail_file.read_to_end(&mut buffer)?;
         Ok(gdk::Texture::from_bytes(&glib::Bytes::from(&*buffer)).ok())
     }
-    /// Creates a new thumbnail file by loading the detailed info
-    /// and downscaling it, and returns it as a `gdk::Texture`.
-    /// If no artwork is available, a 0-byte thumbnail file is
-    /// created, and the function returns `None`.
-    #[must_use]
-    fn create_thumbnail(&mut self) -> Option<gdk::Texture> {
-        let thumbnail_file_path = self.thumbnail_file_path();
+}
 
+pub trait SharedSongExt {
+    fn load_thumbnail(
+        &self,
+        used_by: UsedBy,
+        keep_detailed: bool,
+    ) -> RwLockReadGuard<'_, UnloadUnused<gdk::Texture>>;
+    fn create_thumbnail(&self, keep_detailed: bool) -> Option<gdk::Texture>;
+}
+impl SharedSongExt for SharedSong {
+    /// Loads the thumbnail or creates it if necessary
+    ///
+    /// Note that creating a thumbnail will load the detailed info
+    /// as well; the `keep_detailed` argument controls whether this
+    /// should be kept, or unloaded afterwards if artwork is not in
+    /// use elsewhere
+    ///
+    /// The returned reader either contains the thumbnail, or remains
+    /// unassigned if the thumbnail could not be loaded from the file
+    ///
+    /// # Panics
+    /// The function panics if the thumbnail `RwLock` is poisoned
+    #[inline]
+    fn load_thumbnail(
+        &self,
+        used_by: UsedBy,
+        keep_detailed: bool,
+    ) -> RwLockReadGuard<'_, UnloadUnused<gdk::Texture>> {
+        #[cfg(feature = "verbose-warnings")]
+        if self.thumbnail.try_read().is_err() {
+            println!("Note: Blocking on read lock for `load_thumbnail`");
+        }
+        let thumbnail_reader = self.thumbnail.read().unwrap();
+        match **thumbnail_reader {
+            Some(_) => return thumbnail_reader,
+            None => drop(thumbnail_reader),
+        }
+
+        #[cfg(feature = "verbose-warnings")]
+        if self.thumbnail.try_write().is_err() {
+            println!("Note: Blocking on write lock for `load_thumbnail`");
+        }
+        let mut thumbnail_writer = self.thumbnail.write().unwrap();
+        let thumbnail = match self.read_thumbnail_from_disk() {
+            Ok(thumbnail) => thumbnail,
+            Err(_) => 'new_thumbnail: {
+                let thumbnail = self.create_thumbnail(keep_detailed);
+                if ENABLE_THUMBNAIL_CACHE.load(Ordering::Relaxed) && self.is_within_library() {
+                    let thumbnail_bytes = match &thumbnail {
+                        Some(thumbnail) => thumbnail.save_to_png_bytes(),
+                        None if fs::exists(&self.path).unwrap_or(false) => glib::Bytes::from(&[]),
+                        None => break 'new_thumbnail None,
+                    };
+                    let song = Arc::clone(self);
+                    let thumbnail_file_path = self.thumbnail_file_path();
+                    thumbnail_writer.mark_used_by(UsedBy::DiskIO);
+                    sequential_tasks().run_in_queue(move || {
+                        let _ = write_file_create_dir_all(thumbnail_file_path, thumbnail_bytes);
+                        song.mark_thumbnail_unused_by(UsedBy::DiskIO);
+                    });
+                }
+                thumbnail
+            }
+        };
+        thumbnail_writer.set_value(thumbnail, used_by);
+        RwLockWriteGuard::downgrade(thumbnail_writer)
+    }
+    /// Returns a downscaled version of the detailed artwork
+    fn create_thumbnail(&self, keep_detailed: bool) -> Option<gdk::Texture> {
         let Some(artwork) = self.load_detailed_and(|detailed| detailed.artwork.clone()) else {
-            write_file_create_dir_all(thumbnail_file_path, "").unwrap();
-            *self.detailed_info.write().unwrap() = None; // Also contains lyrics
+            if !keep_detailed {
+                *self.detailed_info.write().unwrap() = None; // Also contains lyrics
+            }
             return None;
         };
-        if artwork.ref_count() == 2 {
-            *self.detailed_info.write().unwrap() = None; // Unload artwork from loader if unused
+        if !keep_detailed && artwork.ref_count() == 2 {
+            *self.detailed_info.write().unwrap() = None; // Unload artwork if not used elsewhere
         }
 
         let mut tex_dl = gdk::TextureDownloader::new(&artwork);
@@ -907,12 +885,9 @@ impl SongInfoLoader<'_> {
         .unwrap();
 
         // FIX: `gdk::Texture::for_pixbuf` is deprecated
-        // The documentation suggests using `glycin`, however
-        // using it might not be feasible for other platforms
-        let thumbnail = gdk::Texture::for_pixbuf(&pixbuf);
-        write_file_create_dir_all(thumbnail_file_path, thumbnail.save_to_png_bytes()).unwrap();
-
-        Some(thumbnail)
+        // The documentation suggests using `glycin`, but it looks like it's
+        // currently `async`-only (which would require a major refactor)
+        Some(gdk::Texture::for_pixbuf(&pixbuf))
     }
 }
 
@@ -997,8 +972,7 @@ impl UserSongInfo {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            added: (SystemTime::now().duration_since(UNIX_EPOCH))
-                .map_or_else(|_| 0, |time| time.as_secs()),
+            added: (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0, |time| time.as_secs()),
             modified: !0,
             ..Self::default()
         }
@@ -1021,10 +995,10 @@ impl UserSongInfo {
     /// Adds `tag` to the list of user-assigned tags
     /// and updates the album tags and global tag list
     #[inline]
-    pub fn add_tag(&mut self, tag: String, album: &mut Album) {
-        if let Err(index) = self.tags.find(&tag) {
-            tag_list::write_global_tags().add(tag.clone());
-            self.tags.get_mut().insert(index, tag.clone());
+    pub fn add_tag(&mut self, tag: &str, album: &mut Album) {
+        if let Err(index) = self.tags.find(tag) {
+            self.tags.get_mut().insert(index, tag.to_owned());
+            tag_list::write_global_tags().add(tag);
             album.user_info.tags.add(tag);
         }
     }

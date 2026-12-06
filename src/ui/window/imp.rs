@@ -9,15 +9,17 @@ use std::sync::Arc;
 use std::thread;
 
 use crate::excuses::ACTION_ERR;
+use crate::library::song::SharedSongExt;
 use crate::library::unload_unused::UsedBy;
 use crate::library::{Albums, Artists, SharedAlbum, SharedArtist, SharedSong, Songs, ToQueue};
 use crate::library::{Library, library_tx};
 use crate::mpris::{UpdateMPRIS, mpris_tx};
 use crate::player::QueueItem;
+use crate::ui::application::crash_handling::show_crash_dialog;
 use crate::ui::{AlbumPage, ArtistPage, SongPage, SubpageType};
 use crate::ui::{AlbumsPage, ArtistsPage, SongsPage};
 use crate::ui::{LibraryPage, LyricsPage, MainPlayer, QueuePage, QueueSubpage, SettingsPage};
-use crate::ui::{ToastButtonAction, UpdateUI, ui_tx};
+use crate::ui::{ToastButtonAction, UpdateUI};
 use crate::util::Forever;
 
 #[derive(Default, CompositeTemplate)]
@@ -25,6 +27,7 @@ use crate::util::Forever;
 pub struct Window {
     #[template_child]
     pub main_player: TemplateChild<MainPlayer>,
+    current_song: Cell<QueueItem>,
 
     #[template_child]
     pub drop_overlay: TemplateChild<adw::StatusPage>,
@@ -95,6 +98,7 @@ impl Window {
             vec![
                 self.sheet_content.get().upcast::<gtk::Widget>(),
                 (self.main_player.imp().media_controls.get()).upcast::<gtk::Widget>(),
+                self.lyrics_page.imp().lyrics.get().upcast::<gtk::Widget>(),
             ],
             // Responsive OSD style widgets
             vec![
@@ -115,6 +119,7 @@ impl Window {
                 }
                 UpdateUI::PlayerTime { time } => {
                     self.main_player.set_time(time, song_duration_ms as f64);
+                    self.lyrics_page.update_synced_lyrics(time.unwrap_or(0));
                 }
                 UpdateUI::PlayerState {
                     playing,
@@ -127,7 +132,7 @@ impl Window {
                 UpdateUI::SetQueue {
                     queue,
                     playing_index,
-                } => self.set_song_queue(queue, playing_index),
+                } => self.set_song_queue(queue, playing_index).await,
                 UpdateUI::SetQueueIndex(index) => self.set_queue_index(index),
                 UpdateUI::RecenterQueue(index) => self.queue_page.recenter(index),
                 UpdateUI::RedrawQueue => self.queue_page.redraw_queue(),
@@ -146,7 +151,10 @@ impl Window {
 
                 UpdateUI::LibrarySongLoaded { index, song } => self.song_loaded(index, song),
                 UpdateUI::LibraryAlbumLoaded { index, song } => self.album_loaded(index, song),
-                UpdateUI::QueueSongLoaded { index, song } => self.queue_song_loaded(index, song),
+                UpdateUI::QueueInfoLoaded { index, item } => self.queue_info_loaded(index, &item),
+                UpdateUI::QueueArtworkLoaded { index, song } => {
+                    self.queue_artwork_loaded(index, song);
+                }
                 UpdateUI::AlbumPageLoaded { index, song } => self.album_page_loaded(index, &song),
 
                 UpdateUI::SongPageByIndex(index) => self.open_song_page_by_index(index),
@@ -161,8 +169,7 @@ impl Window {
                 UpdateUI::CanCloseSheet(can_close) => self.set_can_close_sheet(can_close),
 
                 UpdateUI::RunAction(action) => {
-                    WidgetExt::activate_action(&self.main_player.get(), action, None)
-                        .expect(ACTION_ERR);
+                    (self.main_player.activate_action(action, None)).expect(ACTION_ERR);
                 }
 
                 UpdateUI::Notification(message, action) => {
@@ -170,22 +177,18 @@ impl Window {
                 }
                 UpdateUI::DismissNotifications => self.toast_overlay.dismiss_all(),
 
+                UpdateUI::ScheduledShutdown => self.scheduled_shutdown(),
                 UpdateUI::Uninit => loop {
                     // Ignore any further requests without closing the channel
-                    ui_rx.recv().await.unwrap();
+                    let _ = ui_rx.recv().await.unwrap();
                 },
 
                 UpdateUI::CrashNotice(error_info) => {
-                    let dialog = gtk::AlertDialog::builder()
-                        .modal(true)
-                        .buttons(["Quit"])
-                        .message("A component has crashed")
-                        .detail(error_info)
-                        .build();
-                    let window = self.obj().to_owned();
-                    dialog.choose(Some(&window.clone()), gio::Cancellable::NONE, move |_| {
-                        WidgetExt::activate_action(&window, "app.quit", None).expect(ACTION_ERR);
-                    });
+                    show_crash_dialog(&error_info, self.obj().to_owned().upcast());
+                    loop {
+                        // Only display the first error message and ignore further requests
+                        let _ = ui_rx.recv().await.unwrap();
+                    }
                 }
             }
         }
@@ -195,58 +198,60 @@ impl Window {
         #[cfg(feature = "verbose-logs")]
         println!("update_song_info()");
 
-        let song = match &item {
-            QueueItem::Song(song) => song,
-            QueueItem::Stopper(_) => {
-                self.settings_page.reset_background_color();
-                self.main_player.reset_info();
-                return;
-            }
+        let QueueItem::Song(song) = item else {
+            self.settings_page.reset_background_color();
+            self.main_player.reset_info();
+            return;
         };
 
-        let mut info = song.info();
-        let (title, album, artist) = info.load_basic_and(|song_info| {
-            *song_duration_ms = song_info.duration_ms;
-            (
-                song_info.title.clone(),
-                song_info.album.clone(),
-                song_info.artist.clone(),
-            )
-        });
+        song.load_basic_and(|info| {
+            let artwork_loaded = match song.try_inspect_detailed().as_deref() {
+                Ok(Some(detailed)) => {
+                    self.lyrics_page.set_content(&info.title, &detailed.lyrics);
+                    self.main_player.set_artwork(detailed.artwork.as_ref());
+                    true
+                }
+                _ => {
+                    // If detailed info is not yet ready, load in the background and retry
+                    let item = QueueItem::clone(item);
+                    Library::run_task(library_tx(), move || {
+                        // SAFETY: Function exits early if `item` is not a `Song`
+                        unsafe { item.as_song_unchecked() }.load_detailed();
+                        UpdateUI::SongInfo { item }.send();
+                    });
+                    false
+                }
+            };
 
-        let detailed_info = info.try_inspect_detailed();
-        let (artwork, artwork_loaded) = match detailed_info.as_deref() {
-            Ok(Some(detailed)) => {
-                self.lyrics_page.set_content(&title, &detailed.lyrics);
-                (detailed.artwork.as_ref(), true)
-            }
-            _ => {
-                let song = Arc::clone(song);
-                let item = QueueItem::clone(item);
-                Library::run_task(library_tx(), move || {
-                    song.info().load_detailed();
-                    let _ = ui_tx().send_blocking(UpdateUI::SongInfo { item });
-                });
-                (None, false)
-            }
-        };
+            // Only update the info if it differs from the item displayed
+            if *item != self.current_song.replace(QueueItem::clone(item)) {
+                *song_duration_ms = info.duration_ms;
+                self.main_player.set_info(
+                    &info.title,
+                    &info.album,
+                    &info.artist,
+                    *song_duration_ms,
+                );
 
-        self.main_player
-            .set_info(&title, &album, &artist, artwork, *song_duration_ms);
-        drop(detailed_info);
-
-        match &**info.load_thumbnail(UsedBy::SongQueue) {
-            Some(thumbnail) => {
-                self.settings_page.set_background_from_artwork(thumbnail);
-                if !artwork_loaded {
-                    self.main_player.set_artwork(Some(thumbnail));
+                match &**song.load_thumbnail(UsedBy::SongQueue, true) {
+                    Some(thumbnail) => {
+                        self.settings_page.set_background_from_artwork(thumbnail);
+                        if !artwork_loaded {
+                            self.main_player.set_artwork(Some(thumbnail));
+                        }
+                    }
+                    None => self.settings_page.reset_background_color(),
                 }
             }
-            None => self.settings_page.reset_background_color(),
-        }
+        });
     }
 
-    fn set_song_queue(&self, queue: Box<[QueueItem]>, index: usize) {
+    async fn set_song_queue(&self, queue: Box<[QueueItem]>, index: usize) {
+        if self.settings.get().is_none() {
+            // Yielding control if not fully initialized to improve window startup time
+            glib::timeout_future(Duration::from_millis(5)).await;
+        }
+
         #[cfg(feature = "verbose-logs")]
         println!("set_song_queue(…, {index}): {} items", queue.len());
 
@@ -292,7 +297,7 @@ impl Window {
             // If the song has moved to a new allocation, subpage should be reinitialized
             if let QueueItem::Song(current) = current
                 && let QueueItem::Song(item) = &item
-                && current.info().matches(&item.info())
+                && current.matches(item)
             {
                 self.queue_subpage
                     .show_song_info(index, Arc::clone(current));
@@ -411,14 +416,13 @@ impl Window {
     }
 
     fn song_loaded(&self, index: usize, song: SharedSong) {
-        let info = song.info();
-        let Ok(thumbnail) = info.try_inspect_thumbnail() else {
+        let Ok(thumbnail) = song.try_inspect_thumbnail() else {
             #[cfg(feature = "verbose-logs")]
             println!("⚠️ {index}: library song thumbnail would block; retrying later...");
 
             Library::run_task(library_tx(), move || {
                 thread::sleep(Duration::from_millis(30));
-                let _ = ui_tx().send_blocking(UpdateUI::LibrarySongLoaded { index, song });
+                UpdateUI::LibrarySongLoaded { index, song }.send();
             });
             return;
         };
@@ -428,17 +432,17 @@ impl Window {
         self.songs_page.assign_artwork(index, thumbnail.as_ref());
     }
     fn album_loaded(&self, index: usize, first_song: SharedSong) {
-        let info = first_song.info();
-        let Ok(thumbnail) = info.try_inspect_thumbnail() else {
+        let Ok(thumbnail) = first_song.try_inspect_thumbnail() else {
             #[cfg(feature = "verbose-logs")]
             println!("⚠️ {index}: library album thumbnail would block; retrying later...");
 
             Library::run_task(library_tx(), move || {
                 thread::sleep(Duration::from_millis(30));
-                let _ = ui_tx().send_blocking(UpdateUI::LibraryAlbumLoaded {
+                UpdateUI::LibraryAlbumLoaded {
                     index,
                     song: first_song,
-                });
+                }
+                .send();
             });
             return;
         };
@@ -447,7 +451,13 @@ impl Window {
         }
         self.albums_page.assign_artwork(index, thumbnail.as_ref());
     }
-    fn queue_song_loaded(&self, index: usize, song: SharedSong) {
+    fn queue_info_loaded(&self, index: usize, item: &QueueItem) {
+        let song_queue = self.queue_page.borrow_queue();
+        if (song_queue.get(index)).is_some_and(|cmp_item| item == cmp_item) {
+            self.queue_page.assign_info(index, item);
+        }
+    }
+    fn queue_artwork_loaded(&self, index: usize, song: SharedSong) {
         let song_queue = self.queue_page.borrow_queue();
         let Some(QueueItem::Song(cmp_song)) = &song_queue.get(index) else {
             return;
@@ -460,13 +470,12 @@ impl Window {
             return cold_path();
         }
 
-        let info = song.info();
-        let Ok(thumbnail) = info.try_inspect_thumbnail() else {
+        let Ok(thumbnail) = song.try_inspect_thumbnail() else {
             #[cfg(feature = "verbose-warnings")]
             println!("{index}: queue song thumbnail would block; retrying later...");
             Library::run_task(library_tx(), move || {
                 thread::sleep(Duration::from_millis(30));
-                let _ = ui_tx().send_blocking(UpdateUI::QueueSongLoaded { index, song });
+                UpdateUI::QueueArtworkLoaded { index, song }.send();
             });
             return;
         };
@@ -477,14 +486,11 @@ impl Window {
     }
     fn album_page_loaded(&self, index: usize, first_song: &SharedSong) {
         let album_pages = self.album_pages.borrow();
-        if index >= album_pages.len() {
-            return;
+        if let Some(album_page) = album_pages.get(index)
+            && let Some(detailed) = &*first_song.inspect_detailed()
+        {
+            album_page.assign_artwork(detailed.artwork.as_ref());
         }
-        let info = first_song.info();
-        let Some(ref detailed) = *info.inspect_detailed() else {
-            return;
-        };
-        album_pages[index].assign_artwork(detailed.artwork.as_ref());
     }
 
     fn open_song_page_by_index(&self, index: usize) {
@@ -532,6 +538,25 @@ impl Window {
             toast.set_button_label(Some(action.0));
             toast.connect_button_clicked(move |_| action.1());
         }
+        self.toast_overlay.add_toast(toast);
+    }
+
+    fn scheduled_shutdown(&self) {
+        let action_widget = self.main_player.get();
+        if !self.sheet.is_open() {
+            (action_widget.activate_action("app.quit", None)).expect(ACTION_ERR);
+            return;
+        }
+        self.toast_overlay.dismiss_all();
+
+        let toast = adw::Toast::builder()
+            .title("The player is about to close")
+            .button_label("Cancel")
+            .build();
+        let close_handler_id = toast.connect_dismissed(move |_| {
+            (action_widget.activate_action("app.quit", None)).expect(ACTION_ERR);
+        });
+        toast.connect_button_clicked(move |toast| toast.block_signal(&close_handler_id));
         self.toast_overlay.add_toast(toast);
     }
 }

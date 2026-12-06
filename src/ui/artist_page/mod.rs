@@ -3,12 +3,11 @@ use glib::Object;
 use gtk::glib;
 use std::sync::Arc;
 
-use crate::excuses::EXP_RX;
 use crate::library::SharedArtist;
+use crate::library::song::SharedSongExt;
 use crate::library::unload_unused::UsedBy;
-use crate::ui::ListRow;
 use crate::ui::gtk_ext::GtkPictureExt;
-use crate::ui::{UpdateUI, ui_tx};
+use crate::ui::{ListRow, UpdateUI};
 
 mod imp;
 
@@ -40,8 +39,7 @@ impl ArtistPage {
     ///
     /// # Panics
     /// The function panics if any of the artist albums' `Mutex`es or songs'
-    /// `RwLock`s are in a poisoned state. It may also panic at runtime upon
-    /// interaction if the UI channel is closed.
+    /// `RwLock`s are in a poisoned state
     #[inline]
     pub fn init_page(&self, artist: &SharedArtist) {
         let ui = self.imp();
@@ -68,15 +66,13 @@ impl ArtistPage {
                 _ => String::new(),
             });
 
-            let mut info = album_locked.first_song().info();
+            let first_song = album_locked.first_song();
             (album_row.prefix_image())
-                .set_paintable_or_blank(info.load_thumbnail(UsedBy::None).as_ref());
+                .set_paintable_or_blank(first_song.load_thumbnail(UsedBy::None, false).as_ref());
 
             drop(album_locked);
             let album = Arc::clone(album);
-            album_row.connect_activated(move |_| {
-                (ui_tx().send_blocking(UpdateUI::AlbumPage(Arc::clone(&album)))).expect(EXP_RX);
-            });
+            album_row.connect_activated(move |_| UpdateUI::AlbumPage(Arc::clone(&album)).send());
 
             ui.albums_list.append(&album_row);
         }

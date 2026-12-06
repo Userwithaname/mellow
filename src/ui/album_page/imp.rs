@@ -4,7 +4,6 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use gtk::{CompositeTemplate, glib};
 use std::sync::Arc;
 
-use crate::excuses::EXP_RX;
 use crate::library::unload_unused::UsedBy;
 use crate::library::{SharedAlbum, ToQueue};
 use crate::player::{PlayerRequest, QueueItem, player_tx};
@@ -57,18 +56,19 @@ impl AlbumPage {
     #[inline]
     pub fn play_now(queue: Vec<QueueItem>, shuffle: bool) {
         let player_tx = player_tx();
-        let _ = player_tx.send(PlayerRequest::LoadQueue {
+        PlayerRequest::LoadQueue {
             queue,
             shuffled: match shuffle {
                 true => Some(vec![]),
                 false => None,
             },
             track: 0,
-        });
-        let _ = player_tx.send(PlayerRequest::TogglePlay(Some(true)));
+        }
+        .send_with(player_tx);
+        PlayerRequest::TogglePlay(Some(true)).send_with(player_tx);
         let ui_tx = ui_tx();
-        let _ = ui_tx.send_blocking(UpdateUI::OpenSheet(false));
-        let _ = ui_tx.send_blocking(UpdateUI::FocusPlaying);
+        UpdateUI::OpenSheet(false).send_with(ui_tx);
+        UpdateUI::FocusPlaying.send_with(ui_tx);
     }
     #[inline]
     pub fn play_disc(&self, disc_number: u32) {
@@ -76,18 +76,19 @@ impl AlbumPage {
     }
     #[inline]
     pub fn add_to_queue(queue: Vec<QueueItem>) {
-        let _ = player_tx().send(PlayerRequest::AppendQueue(queue));
+        PlayerRequest::AppendQueue(queue).send();
     }
     #[inline]
     pub fn add_disc_to_queue(&self, disc_number: u32) {
         Self::add_to_queue(self.songs_from_disc(disc_number));
-        let _ = ui_tx().send_blocking(UpdateUI::Notification(
+        UpdateUI::Notification(
             format!(
                 "Disc {disc_number} \"{}\" has been added to queue",
                 self.album_title.label()
             ),
             Some(Box::new(("View", Box::new(show_queue)))),
-        ));
+        )
+        .send();
     }
     #[inline]
     pub fn all_songs(&self) -> Vec<QueueItem> {
@@ -98,15 +99,15 @@ impl AlbumPage {
         (self.album.borrow().as_ref().unwrap())
             .to_queue()
             .into_iter()
-            .filter(|item| (item.as_song().info()).load_basic_and(|song| song.disc == disc_number))
+            .filter(|item| (item.as_song()).load_basic_and(|song| song.disc == disc_number))
             .collect()
     }
     #[template_callback]
     pub fn handle_go_to_artist(&self) {
-        (ui_tx().send_blocking(UpdateUI::ArtistPage(
+        UpdateUI::ArtistPage(
             (self.album.borrow().as_ref().unwrap().lock().unwrap()).artist_cloned(),
-        )))
-        .expect(EXP_RX);
+        )
+        .send();
     }
 }
 
@@ -156,9 +157,9 @@ impl Drop for AlbumPage {
             return;
         };
         if let Ok(album) = album.try_lock() {
-            let info = album.first_song().info();
-            info.try_unload_detailed();
-            info.mark_thumbnail_unused_by(UsedBy::None); // Unload if still unused
+            let first_song = album.first_song();
+            first_song.try_unload_detailed();
+            first_song.mark_thumbnail_unused_by(UsedBy::None); // Unload if still unused
         }
     }
 }

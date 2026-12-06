@@ -4,19 +4,19 @@ use core::cmp;
 use core::hint::cold_path;
 use core::sync::atomic::Ordering;
 use fastrand;
+use glib::subclass::ObjectImplRef;
 use gtk::CompositeTemplate;
 use gtk::{gdk, gio, glib};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::UI_TIMEOUT;
-use crate::excuses::{EXP_INIT, EXP_RX};
+use crate::excuses::EXP_INIT;
 use crate::library::tag_list::{self, Tags};
 use crate::library::{Albums, ToQueue, ToShuffledQueue};
 use crate::player::{PlayerRequest, player_tx};
 use crate::ui::gtk_ext::GtkPictureExt;
 use crate::ui::{AlbumObject, FilterMode, ItemTile, LibraryFilters, LibrarySort, LibrarySortMode};
-use crate::ui::{UpdateUI, ui_tx};
+use crate::ui::{UI_TIMEOUT, UpdateUI, ui_tx};
 use crate::util::{Forever, search};
 
 #[derive(Default, CompositeTemplate)]
@@ -152,32 +152,25 @@ impl AlbumsPage {
     #[template_callback]
     pub fn handle_play_now(&self) {
         let model = self.albums_grid.model().expect(EXP_INIT);
-        let n_items = model.n_items();
-        let mut albums = Vec::with_capacity(n_items as usize);
-
-        for i in 0..n_items {
-            albums.push(Arc::clone(
-                (model.item(i).unwrap().downcast_ref::<AlbumObject>())
-                    .unwrap()
-                    .shared_album(),
-            ));
-        }
-
-        let player_tx = player_tx();
-        player_tx
-            .send(PlayerRequest::LoadQueue {
-                queue: match self.shuffle.get() {
-                    true => albums.to_shuffled_queue(),
-                    false => albums.to_queue(),
-                },
-                shuffled: None,
-                track: 0,
+        let albums: Albums = (0..model.n_items())
+            .map(|i| {
+                Arc::clone((model.item(i).and_downcast::<AlbumObject>().unwrap()).shared_album())
             })
-            .expect(EXP_RX);
-        let _ = player_tx.send(PlayerRequest::TogglePlay(Some(true)));
+            .collect();
+        let player_tx = player_tx();
+        PlayerRequest::LoadQueue {
+            queue: match self.shuffle.get() {
+                true => albums.to_shuffled_queue(),
+                false => albums.to_queue(),
+            },
+            shuffled: None,
+            track: 0,
+        }
+        .send_with(player_tx);
+        PlayerRequest::TogglePlay(Some(true)).send_with(player_tx);
         let ui_tx = ui_tx();
-        (ui_tx.send_blocking(UpdateUI::OpenSheet(false))).expect(EXP_RX);
-        ui_tx.send_blocking(UpdateUI::FocusPlaying).expect(EXP_RX);
+        UpdateUI::OpenSheet(false).send_with(ui_tx);
+        UpdateUI::FocusPlaying.send_with(ui_tx);
     }
 
     pub fn update_tag_filter_list(&self) {
@@ -185,6 +178,13 @@ impl AlbumsPage {
 
         let mut album_filters = self.album_filters.borrow_mut();
         let mut new_tags = Vec::with_capacity(album_filters.tags.len());
+        let mark_filters_changed = |page: ObjectImplRef<AlbumsPage>| {
+            glib::idle_add_local_once(move || {
+                page.remember_scroll_pos();
+                page.filter.borrow().changed(gtk::FilterChange::Different);
+                page.restore_scroll_pos();
+            });
+        };
 
         let global_tags = tag_list::read_global_tags();
         if global_tags.tags().is_empty() {
@@ -219,14 +219,30 @@ impl AlbumsPage {
                         true => page.album_filters.borrow_mut().tags.add(tag.clone()),
                         false => page.album_filters.borrow_mut().tags.remove(&tag),
                     }
-
-                    glib::idle_add_local_once(move || {
-                        page.remember_scroll_pos();
-                        page.filter.borrow().changed(gtk::FilterChange::Different);
-                        page.restore_scroll_pos();
-                    });
+                    mark_filters_changed(page);
                 }
             ));
+
+            let toggle_all = gtk::GestureLongPress::new();
+            toggle_all.connect_pressed(glib::clone!(
+                #[weak(rename_to = page)]
+                self,
+                #[weak]
+                toggle_button,
+                move |_, _, _| {
+                    *page.album_filters.borrow_mut().tags.get_mut() =
+                        match toggle_button.is_active() {
+                            false => tag_list::read_global_tags()
+                                .tag_names_owned()
+                                .chain(["untagged".to_owned()])
+                                .collect(),
+                            true => vec![],
+                        };
+                    page.update_tag_filter_list();
+                    mark_filters_changed(page);
+                }
+            ));
+            toggle_button.add_controller(toggle_all);
 
             self.filtered_tags.append(&toggle_button);
         }
@@ -376,8 +392,7 @@ impl AlbumsPage {
                 );
 
                 let song = album_locked.first_song();
-                let info = song.info();
-                let info = info.user();
+                let info = song.user();
 
                 // NOTE: Checking modified/added times for only the first song might not be accurate
                 album.set_modified(info.modified);
@@ -470,17 +485,13 @@ impl AlbumsPage {
         factory.connect_setup(move |_, list_item| {
             list_item
                 .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem")
+                .unwrap()
                 .set_child(Some(&ItemTile::default()));
         });
         factory.connect_bind(move |_, list_item| {
-            let list_item = list_item
-                .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem");
-            let album_object = list_item
-                .item()
-                .and_downcast::<AlbumObject>()
-                .expect("Needs to be AlbumObject");
+            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+            let album_object = list_item.item().and_downcast::<AlbumObject>().unwrap();
+
             #[cfg(feature = "verbose-warnings")]
             if album_object.artwork().is_some() {
                 eprintln!("⚠ Artwork should not have been loaded before coming into view");
@@ -488,33 +499,23 @@ impl AlbumsPage {
             }
             album_object.load_artwork();
 
-            let album_tile = list_item
-                .child()
-                .and_downcast::<ItemTile>()
-                .expect("Needs to be ItemTile");
-            album_tile.artwork_image().set_blank();
+            let album_tile = list_item.child().and_downcast::<ItemTile>().unwrap();
             album_tile.set_info(&album_object.album(), &album_object.artist());
+            let artwork_image = album_tile.artwork_image();
+            artwork_image.set_blank();
             album_tile.add_binding(
                 album_object
-                    .bind_property("artwork", &album_tile.imp().image.get(), "paintable")
+                    .bind_property("artwork", artwork_image, "paintable")
                     .sync_create()
                     .build(),
             );
         });
         factory.connect_unbind(|_, list_item| {
-            let list_item = list_item
-                .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem");
-            let album_object = list_item
-                .item()
-                .and_downcast::<AlbumObject>()
-                .expect("Needs to be AlbumObject");
+            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+            let album_object = list_item.item().and_downcast::<AlbumObject>().unwrap();
             album_object.unload_artwork();
 
-            let album_tile = list_item
-                .child()
-                .and_downcast::<ItemTile>()
-                .expect("Needs to be ItemTile");
+            let album_tile = list_item.child().and_downcast::<ItemTile>().unwrap();
             album_tile.reset_bindings();
         });
 
@@ -546,7 +547,7 @@ impl ObjectImpl for AlbumsPage {
                     .unwrap()
                     .shared_album(),
             );
-            (ui_tx().send_blocking(UpdateUI::AlbumPage(album))).expect(EXP_RX);
+            UpdateUI::AlbumPage(album).send();
         });
 
         // Restore the previous scroll position if pending, and update sort fields

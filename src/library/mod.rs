@@ -19,18 +19,18 @@ pub mod unload_unused;
 pub use album::{Album, SharedAlbum, SortedAlbumSongs};
 pub use artist::{Artist, SharedArtist, SortedArtistAlbums};
 pub use config::{FILE_SUPPORT, LibraryConfig};
-pub use song::{SharedSong, SharedSongExt, Song, SongInfo, SongInfoLoader};
+pub use song::{SharedSong, Song, SongInfo};
 
+use crate::about::{APP_NAME, APP_URL, APP_VERSION};
+use crate::cold_expression;
 use crate::excuses::EXP_RX;
 use crate::library::song_rating::Ratable;
 use crate::library::tag_list::Taggable;
 use crate::library::{album::NewSharedAlbum, artist::NewSharedArtist};
 use crate::player::{PlayerRequest, QueueItem, player_tx};
-use crate::ui::{UpdateUI, ui_tx};
+use crate::ui::{UI_TIMEOUT, UpdateUI, ui_tx};
+use crate::util::fs::{songs_file, visit_dirs, write_file_with_opt_backup};
 use crate::util::tasks::{BoxedTask, Runner};
-use crate::util::write_file_create_dir_all;
-use crate::{UI_TIMEOUT, cold_expression};
-use crate::{songs_file, util::visit_dirs};
 
 /// Controls and reflects the current library state,
 /// using the following constants:
@@ -47,7 +47,7 @@ pub struct Library {
     albums: Albums,
     artists: Artists,
 
-    missing_songs: Songs,
+    pub missing_songs: Songs,
     check_moved: &'static Mutex<Songs>,
     undo_songs: Songs,
 
@@ -246,6 +246,7 @@ pub fn init_library_tx(
 type LibraryTask = Box<dyn FnOnce(&mut Library) + Send + 'static>;
 type SongsTask = Box<dyn FnOnce(&Songs) + Send + 'static>;
 
+#[must_use = "Use `.send` or `.send_with` to send through the channel"]
 pub enum LibraryRequest {
     /// Rebuilds the library, cancelling any rebuild that might be currently running
     /// For more responsive cancellation, use `Library::rebuild` instead
@@ -283,6 +284,21 @@ pub enum LibraryRequest {
     /// Cleanly shuts down the library and thread pool, and writes the configuration data to disk
     Uninit,
 }
+impl LibraryRequest {
+    /// Sends the `LibraryRequest` variant through the library channel
+    ///
+    /// # Safety
+    /// Do not call before `init_channels()` (same as `library_tx()`)
+    #[inline]
+    pub fn send(self) {
+        let _ = library_tx().send(self);
+    }
+    /// Sends the `LibraryRequest` variant using the given `sender`
+    #[inline]
+    pub fn send_with(self, sender: &mpsc::Sender<LibraryRequest>) {
+        let _ = sender.send(self);
+    }
+}
 
 impl Library {
     /// Constructs a new instance of `Library`
@@ -290,7 +306,7 @@ impl Library {
     #[must_use]
     pub fn init(config: LibraryConfig, library_rx: mpsc::Receiver<LibraryRequest>) -> Library {
         Library {
-            songs: Library::deserialize_songs(),
+            songs: Library::deserialize_songs(&songs_file()),
             albums: Vec::new(),
             artists: Vec::new(),
 
@@ -306,11 +322,8 @@ impl Library {
             on_songs_set: Vec::new(),
 
             tasks: Runner::new(
-                thread::available_parallelism()
-                    .map_or(4, |cores| usize::from(cores).saturating_sub(4).max(4)),
+                thread::available_parallelism().map_or(4, |p| p.get().saturating_sub(4).max(4)),
             ),
-            // IDEA: Maybe there could be a power-saver option?
-            // tasks: Runner::new(4),
             config,
             rx: library_rx,
         }
@@ -344,7 +357,7 @@ impl Library {
 
                 LibraryRequest::QueueFromPaths(paths) => self.play_from_paths(
                     paths.iter().map(|path| path.to_str().unwrap()), //
-                )?,
+                ),
 
                 LibraryRequest::CancelRebuild(time) => self.cancel_library_build(time),
                 LibraryRequest::Rebuild(time) => self.start_library_build(time),
@@ -368,8 +381,13 @@ impl Library {
                     })),
                 },
 
-                #[allow(clippy::unit_arg)]
-                LibraryRequest::Uninit => return Ok(self.shutdown()),
+                LibraryRequest::Uninit => {
+                    if STATE.swap(STATE_CANCEL, atomic::Ordering::Release) != STATE_BUSY {
+                        self.shutdown();
+                        return Ok(());
+                    }
+                    self.run_on_build_stopped(Box::new(|_| LibraryRequest::Uninit.send()));
+                }
             }
         }
     }
@@ -391,6 +409,12 @@ impl Library {
             "`STATE` should be set to `STATE_BUSY` ({STATE_BUSY}) before calling `discover_files`"
         );
 
+        #[cfg(any(feature = "event-timers", feature = "verbose-logs"))]
+        {
+            // Some time is spent before first call - updating so `event-timers` shows accurate info
+            self.last_build_started = Instant::now();
+        }
+
         self.rebuild_pending = false;
         for library_path in self.config.directories() {
             let _ = visit_dirs(library_path.to_path_buf(), &mut |path| {
@@ -398,7 +422,7 @@ impl Library {
                 if path.extension().is_some_and(extension_supported)
                     && let Err(index) = self.songs.find_song(&path)
                 {
-                    self.songs.insert(index, SharedSong::from_path(path));
+                    self.songs.insert(index, Song::from_path(path));
                 }
             })
             .inspect_err(|e| eprintln!("Error reading '{library_path:?}': {e}"));
@@ -408,9 +432,9 @@ impl Library {
             return;
         }
 
-        #[cfg(feature = "verbose-logs")]
+        #[cfg(any(feature = "event-timers", feature = "verbose-logs"))]
         println!(
-            "Library song file list built in {:?}",
+            "Library rebuild (1/3): Checking song files took {:?}",
             self.last_build_started.elapsed()
         );
 
@@ -430,12 +454,12 @@ impl Library {
     /// Creates connections between library `songs`/`albums`/`artists`
     ///
     /// # Errors
-    /// Returns an error if the build was cancelled, or if the library or UI
-    /// channel receiver is closed
+    /// Returns an error if the build was cancelled, or if the library
+    /// channel is closed
     ///
     /// # Panics
-    /// The function panics if `songs`, `missing`, or `check_moved` contains a
-    /// poisoned mutex
+    /// The function panics if `songs`, `missing`, or `check_moved`
+    /// contains a poisoned mutex
     #[inline]
     fn create_connections(
         mut songs: Songs,
@@ -443,7 +467,7 @@ impl Library {
         check_moved: &Mutex<Songs>,
         config: &LibraryConfig,
         num_workers: usize,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), String> {
         Library::validate_songs(&mut songs, &mut missing, check_moved, config);
 
         let ui_tx = ui_tx();
@@ -456,10 +480,11 @@ impl Library {
             move |library| {
                 library.set_missing_songs(missing);
                 library.set_songs(songs.clone());
+                library.build_global_tag_list();
 
-                #[cfg(feature = "verbose-logs")]
+                #[cfg(any(feature = "event-timers", feature = "verbose-logs"))]
                 println!(
-                    "Library songs validated in {:?}",
+                    "Library rebuild (2/3): Song files validated in {:?} total",
                     library.last_build_started.elapsed()
                 );
 
@@ -491,13 +516,13 @@ impl Library {
             if timer.elapsed() > UI_TIMEOUT {
                 timer = Instant::now();
                 if STATE.load(atomic::Ordering::Relaxed) == STATE_CANCEL {
-                    let _ = ui_tx.send_blocking(UpdateUI::Progress(None));
+                    UpdateUI::Progress(None).send();
                     break;
                 }
-                let _ = ui_tx.send_blocking(UpdateUI::Progress(Some(progress)));
+                UpdateUI::Progress(Some(progress)).send_with(ui_tx);
             }
 
-            song.info().load_basic_and(|song_info| {
+            song.load_basic_and(|song_info| {
                 let album_index = albums.find_album(song_info);
                 let artist_index = artists.find_artist(song_info);
 
@@ -569,7 +594,7 @@ impl Library {
             {
                 Library::merge_moved_entries(&artists, check_moved);
             }
-            (ui_tx.send_blocking(UpdateUI::SetLibrarySongs(songs))).expect(EXP_RX);
+            UpdateUI::SetLibrarySongs(songs).send_with(ui_tx);
         }
 
         #[cfg(feature = "verbose-logs")]
@@ -583,7 +608,7 @@ impl Library {
                 // Songs were already set before checking modification times
 
                 // Correct paths in the queue if any have changed
-                (player_tx().send(PlayerRequest::ValidateFilePaths)).expect(EXP_RX);
+                PlayerRequest::ValidateFilePaths.send();
             }
 
             // Wait for the modification times check to finish
@@ -594,11 +619,11 @@ impl Library {
 
             if state != STATE_CANCEL {
                 // IDEA: Maybe a negative progress value could represent a failure state?
-                ui_tx.send_blocking(UpdateUI::Progress(None)).expect(EXP_RX);
+                UpdateUI::Progress(None).send_with(ui_tx);
 
-                #[cfg(feature = "verbose-logs")]
+                #[cfg(any(feature = "event-timers", feature = "verbose-logs"))]
                 println!(
-                    "Library connections finished in {:?}",
+                    "Library rebuild (3/3): Completed in {:?} total",
                     library.last_build_started.elapsed()
                 );
 
@@ -632,14 +657,13 @@ impl Library {
                 return;
             }
 
-            let mut info = song.info();
-            let known_modification_time = info.known_modification_time();
+            let known_modification_time = song.known_modification_time();
             if known_modification_time == !0
                 || known_modification_time
-                    == info.file_modification_time(|info| {
+                    == song.file_modification_time(|info| {
                         eprintln!(
                             "WARNING: Modification time could not be read: '{:?}'; skipping...",
-                            info.path()
+                            info.path
                         );
                         known_modification_time
                     })
@@ -647,15 +671,15 @@ impl Library {
                 continue;
             }
 
-            needs_rebuild |= info.take_basic().is_some();
-            info.invalidate_thumbnail();
+            needs_rebuild |= song.take_basic().is_some();
+            song.invalidate_thumbnail();
         }
 
         // If files were modified, queue another rebuild so the new info gets loaded
         if needs_rebuild && STATE.swap(STATE_CANCEL, atomic::Ordering::Release) != STATE_CANCEL {
             Library::run_library_task(library_tx(), |library| {
                 library.cancel_library_build_blocking(Instant::now());
-                (ui_tx().send_blocking(UpdateUI::Progress(Some(0.0)))).expect(EXP_RX);
+                UpdateUI::Progress(Some(0.0)).send();
                 println!("Rebuilding because files were modified");
                 library.start_library_build(Instant::now());
             });
@@ -694,7 +718,7 @@ impl Library {
                         println!("Song info task was cancelled");
                         return;
                     }
-                    drop(song.info().try_load_basic());
+                    drop(song.try_load_basic());
                 }
             });
         }
@@ -708,8 +732,7 @@ impl Library {
     /// - Updates the library `songs` and `missing_songs`
     ///
     /// # Panics
-    /// The function may panic if the library channel is closed
-    /// or if a song's `Mutex` is in a poisoned state
+    /// If a song's `Mutex` is in a poisoned state
     #[inline]
     fn validate_songs(
         songs: &mut Songs,
@@ -778,7 +801,7 @@ impl Library {
                         Ok(index) => {
                             let missing = &missing[index];
                             if !Arc::ptr_eq(&song, missing) {
-                                song.info().user().merge_with(&missing.info().user());
+                                song.user().merge_with(&missing.user());
                             }
                             drop(song);
                         }
@@ -792,7 +815,7 @@ impl Library {
                     // SAFETY: `index` is `Ok`, therefore within bounds
                     let existing = unsafe { songs.get_unchecked(index) };
                     if !Arc::ptr_eq(&song, existing) {
-                        existing.info().user().merge_with(&song.info().user());
+                        existing.user().merge_with(&song.user());
                     }
 
                     drop(song);
@@ -819,28 +842,25 @@ impl Library {
         let mut timer = Instant::now();
 
         while let Some(missing) = check_moved.pop() {
-            let mut old_info = missing.info();
-            match old_info.load_basic_and(|info| artists.locate_song_by_info(info)) {
+            match missing.load_basic_and(|info| artists.locate_song_by_info(info)) {
                 Some(found_entry) => {
                     // Copy the user-assigned song info to the new entry
-                    let found_entry_info = found_entry.info();
-                    found_entry_info.user().merge_with(&old_info.user());
+                    found_entry.user().merge_with(&missing.user());
 
                     // Rename the thumbnail file
                     let _ = fs::rename(
-                        old_info.thumbnail_file_path(),
-                        found_entry_info.thumbnail_file_path(),
+                        missing.thumbnail_file_path(),
+                        found_entry.thumbnail_file_path(),
                     );
 
                     #[cfg(feature = "verbose-logs")]
                     println!(
                         "Found moved file:\n{:?} -> {:?}",
-                        old_info.path(),
-                        found_entry_info.path()
+                        &missing.path, &found_entry.path
                     );
                 }
                 None => {
-                    let _ = fs::remove_file(old_info.thumbnail_file_path());
+                    let _ = fs::remove_file(missing.thumbnail_file_path());
                 }
             }
 
@@ -850,25 +870,18 @@ impl Library {
                 if STATE.load(atomic::Ordering::Relaxed) == STATE_CANCEL {
                     return;
                 }
-                let _ = ui_tx.send_blocking(UpdateUI::Progress(Some(progress)));
+                UpdateUI::Progress(Some(progress)).send_with(ui_tx);
             }
         }
     }
 
     /// Cancels any currently ongoing rebuild and requests a new one
-    ///
-    /// # Panics
-    /// Panics if the library channel is closed
     pub fn rebuild() {
         if STATE.load(atomic::Ordering::Acquire) == STATE_BUSY {
             STATE.store(STATE_CANCEL, atomic::Ordering::Relaxed);
-            library_tx()
-                .send(LibraryRequest::CancelRebuild(Instant::now()))
-                .expect(EXP_RX);
+            LibraryRequest::CancelRebuild(Instant::now()).send();
         }
-        library_tx()
-            .send(LibraryRequest::Rebuild(Instant::now()))
-            .expect(EXP_RX);
+        LibraryRequest::Rebuild(Instant::now()).send();
     }
 
     /// Starts a new library build
@@ -896,13 +909,7 @@ impl Library {
                 self.last_build_started = Instant::now();
                 self.discover_files();
             }
-            Err(_) => {
-                if self.rebuild_pending {
-                    #[cfg(feature = "verbose-logs")]
-                    println!("Rebuild already queued; ignoring request");
-
-                    return; // Skip duplicate pending rebuild requests
-                }
+            Err(_) if !self.rebuild_pending => {
                 self.rebuild_pending = true;
                 self.cancel_library_build(Instant::now());
 
@@ -921,6 +928,10 @@ impl Library {
                     }
                 }));
             }
+            _ => {
+                #[cfg(feature = "verbose-logs")]
+                println!("Rebuild already queued; ignoring request");
+            }
         }
     }
 
@@ -933,9 +944,17 @@ impl Library {
 
             return;
         }
-
-        STATE.swap(STATE_CANCEL, atomic::Ordering::Release);
-        self.tasks.await_all_tasks();
+        if STATE
+            .compare_exchange(
+                STATE_BUSY,
+                STATE_CANCEL,
+                atomic::Ordering::Acquire,
+                atomic::Ordering::Relaxed,
+            )
+            .is_ok()
+        {
+            self.tasks.await_all_tasks();
+        }
     }
 
     /// Cancels any currently running library build operation
@@ -948,10 +967,19 @@ impl Library {
 
             return;
         }
+        if STATE
+            .compare_exchange(
+                STATE_BUSY,
+                STATE_CANCEL,
+                atomic::Ordering::Acquire,
+                atomic::Ordering::Relaxed,
+            )
+            .is_err()
+        {
+            return;
+        }
 
-        STATE.store(STATE_CANCEL, atomic::Ordering::Release);
         self.tasks.await_all_tasks();
-
         let library_thread = thread::current();
         self.tasks.run(move || library_thread.unpark());
         // Parking the thread in a loop until cancellation, because
@@ -1011,12 +1039,9 @@ impl Library {
         &self.albums
     }
     /// Replaces `self.albums` with `albums`, and updates the library albums UI
-    ///
-    /// # Panics
-    /// The function panics if the UI channel receiver is closed
     #[inline]
     fn set_albums(&mut self, albums: Albums) {
-        (ui_tx().send_blocking(UpdateUI::SetLibraryAlbums(albums.clone()))).expect(EXP_RX);
+        UpdateUI::SetLibraryAlbums(albums.clone()).send();
         self.albums = albums;
     }
 
@@ -1027,12 +1052,9 @@ impl Library {
         &self.artists
     }
     /// Replaces `self.artists` with `artists`, and updates the library artists UI
-    ///
-    /// # Panics
-    /// The function panics if the UI channel receiver is closed
     #[inline]
     fn set_artists(&mut self, artists: Artists) {
-        (ui_tx().send_blocking(UpdateUI::SetLibraryArtists(artists.clone()))).expect(EXP_RX);
+        UpdateUI::SetLibraryArtists(artists.clone()).send();
         self.artists = artists;
     }
     /// Replaces `self.missing_songs` with `missing_songs`
@@ -1103,29 +1125,23 @@ impl Library {
     }
 
     /// Starts a queue of all songs found within the specified `paths`,
-    /// recursively. Does nothing if no song files were found.
-    ///
-    /// # Errors
-    /// The function errors if either the player or UI channel receiver is closed
-    pub fn play_from_paths<'i, I: Iterator<Item = &'i str>>(
-        &mut self,
-        paths: I,
-    ) -> Result<(), Box<dyn Error>> {
+    /// recursively, or does nothing if no song files were found
+    pub fn play_from_paths<'i, I: Iterator<Item = &'i str>>(&mut self, paths: I) {
         let queue = self.songs_from_paths(paths);
         if queue.is_empty() {
-            return Ok(());
+            return;
         }
         let player_tx = player_tx();
-        player_tx.send(PlayerRequest::LoadQueue {
+        PlayerRequest::LoadQueue {
             queue,
             shuffled: None,
             track: 0,
-        })?;
-        player_tx.send(PlayerRequest::TogglePlay(Some(true)))?;
+        }
+        .send_with(player_tx);
+        PlayerRequest::TogglePlay(Some(true)).send_with(player_tx);
         let ui_tx = ui_tx();
-        ui_tx.send_blocking(UpdateUI::OpenSheet(false))?;
-        ui_tx.send_blocking(UpdateUI::FocusPlaying)?;
-        Ok(())
+        UpdateUI::OpenSheet(false).send_with(ui_tx);
+        UpdateUI::FocusPlaying.send_with(ui_tx);
     }
 
     /// Takes a list of file or directory paths and returns a queue
@@ -1157,7 +1173,7 @@ impl Library {
             // SAFETY: `index` is `Ok`, therefore within bounds
             return Arc::clone(unsafe { self.songs.get_unchecked(index) });
         }
-        SharedSong::from_path(path.to_path_buf())
+        Song::from_path(path.to_path_buf())
     }
     /// Extends `queue` with songs found on disk within `dir`. If files are
     /// part of the music library, their existing instances will be used.
@@ -1189,66 +1205,46 @@ impl Library {
         queue.extend(songs);
     }
 
-    /// Serializes `songs` and writes the data to disk,
-    /// so the library can be loaded faster next time
-    ///
-    /// File path is determined by `songs_file()`
+    /// Serializes `songs` and writes the data to the `file_path`
     #[inline]
-    fn serialize_songs(songs: &Songs) {
-        let songs_data = (songs.iter())
-            .map(|song| song.serialize() + "\n")
-            .collect::<String>();
-        match write_file_create_dir_all(
-            songs_file(),
-            [
-                "\
-/--------------------------------------------------------------------\\
-|             Editing this file is usually not necessary             |
-|                                                                    |
-| Hint: Paths of moved and renamed files are corrected automatically |
-|                                                                    |
-|  Hint: You can append the contents of a different `songs` file to  |
-|  this one to combine their data (such as ratings and play counts)  |
-\\--------------------------------------------------------------------/
-\n",
-                &songs_data,
-            ]
-            .concat(),
+    pub fn serialize_songs(songs: &Songs, file_path: &str) {
+        match write_file_with_opt_backup(
+            file_path,
+            format!(
+                "| {APP_NAME} v{APP_VERSION} - {APP_URL}\n\
+                 | Music Library Data (not intended for manual editing)\n\n{}",
+                (songs.iter().map(|song| song.serialize() + "\n")).collect::<String>(),
+            ),
         ) {
-            Ok(()) => println!("Library song info has been successfully written to disk"),
+            Ok(true) => println!("Library data has been successfully written to disk"),
+            Ok(false) => println!("Library data not written since nothing has changed"),
             Err(e) => eprintln!("Problems writing the library state to disk: \n{e}"),
         }
     }
 
-    /// Reads the serialized song info from disk and returns them,
-    /// so they can be assigned directly to `self.songs`
-    ///
-    /// File path is determined by `songs_file()`
+    /// Returns a list of songs built from the file at `file_path`
     #[inline]
     #[must_use]
-    fn deserialize_songs() -> Songs {
-        match fs::read_to_string(songs_file()) {
+    pub fn deserialize_songs(file_path: &str) -> Songs {
+        match fs::read_to_string(file_path) {
             Ok(data) => data
                 .trim_end()
                 .split("\n\n")
-                .skip(1) // Skip the note written at the top of the `songs` file
-                .filter_map(SharedSong::deserialize)
+                .skip(1) // Skip the note written at the top of the file
+                .filter_map(Song::deserialize)
                 .collect(),
             Err(_) => Vec::with_capacity(512), // Estimate to reduce reallocations
         }
     }
 
-    /// Loops through all library songs, and adds their
-    /// user-assigned tags to the global tag list
-    ///
-    /// Call this after deserializing songs
+    /// Rebuilds the list of user-assigned tags with those found on library songs
     #[inline]
-    pub fn build_global_tag_list(&self) {
+    fn build_global_tag_list(&self) {
         let mut global_tags_writer = tag_list::write_global_tags();
         global_tags_writer.inner_mut().clear();
         for song in &self.songs {
-            for tag in song.info().user().tags() {
-                global_tags_writer.add(tag.to_owned());
+            for tag in song.user().tags() {
+                global_tags_writer.add(tag);
             }
         }
     }
@@ -1263,20 +1259,19 @@ impl Library {
     /// - If a poisoned song or album `Mutex` is encountered
     /// - In debug mode if library connections have not yet finished building
     pub fn rename_tag(&self, tag: &str, new_name: &str, notify_done: &mpsc::Sender<()>) {
-        debug_assert!(STATE.load(atomic::Ordering::Acquire) == STATE_READY);
+        debug_assert_eq!(STATE.load(atomic::Ordering::Acquire), STATE_READY);
         for song in &self.songs {
             if let Some(album) = &*song.get_album() {
                 let mut album = album.lock().unwrap();
-                (song.info().user()).remove_tag_and(tag, &mut album, |info, album| {
-                    info.add_tag(new_name.to_owned(), album);
+                song.user().remove_tag_and(tag, &mut album, |info, album| {
+                    info.add_tag(new_name, album);
                 });
             } else {
                 cold_path(); // Unreachable unless library is still building
             }
         }
         for song in &self.missing_songs {
-            let info = song.info();
-            let mut info = info.user();
+            let mut info = song.user();
             let tags = info.tags_mut();
             if let Ok(index) = tags.find(tag) {
                 tags.remove_at(index);
@@ -1291,16 +1286,41 @@ impl Library {
     /// # Panics
     /// The function panics if it encounters a poisoned `Mutex`
     fn shutdown(mut self) {
-        STATE.store(STATE_CANCEL, atomic::Ordering::Release);
-        (self.missing_songs).extend(mem::take(&mut *self.check_moved.lock().unwrap()));
-        for missing in self.missing_songs {
+        let check_moved = mem::take(&mut *self.check_moved.lock().unwrap());
+        (self.songs).reserve_exact(self.missing_songs.len() + check_moved.len());
+        for missing in self.missing_songs.into_iter().chain(check_moved) {
             // Re-insert missing songs so their info is kept
             match self.songs.find_song(&missing.path) {
                 Err(index) | Ok(index) => self.songs.insert(index, missing),
             }
         }
-        Library::serialize_songs(&self.songs);
+        Library::serialize_songs(&self.songs, &songs_file());
         self.tasks.shutdown();
+    }
+    /// Serializes all songs to a file specified by `target_file`
+    ///
+    /// # Panics
+    /// The function panics if it encounters a poisoned `Mutex`
+    pub fn serialize_to_file(&mut self, target_file: &str) {
+        if STATE.load(atomic::Ordering::Acquire) == STATE_BUSY {
+            let target_file = target_file.to_owned();
+            self.run_on_build_stopped(Box::new(move |library| {
+                library.serialize_to_file(&target_file);
+            }));
+            return;
+        }
+
+        self.cancel_library_build(Instant::now());
+        let check_moved = self.check_moved.lock().unwrap().clone();
+        let mut songs =
+            Vec::with_capacity(self.songs.len() + check_moved.len() + self.missing_songs.len());
+        for song in (self.songs.iter().chain(&check_moved)).chain(&self.missing_songs) {
+            // Re-insert missing songs so their info is kept
+            match self.songs.find_song(&song.path) {
+                Err(index) | Ok(index) => songs.insert(index, song.clone()),
+            }
+        }
+        Library::serialize_songs(&songs, target_file);
     }
 }
 

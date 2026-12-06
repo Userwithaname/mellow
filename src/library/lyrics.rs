@@ -21,25 +21,62 @@ impl Lyrics {
     /// or `Lyrics::Unsynced` with the original `contents` upon failure.
     ///
     /// # Limitations
-    /// - Only supports one timestamp per lyric line (non-repeating)
-    /// - Lines with multiple timestamps (repeating lines) are not supported
-    /// - Lines prefixed with unsupported tags will be skipped
-    /// - Does not support extension features
+    /// - Lines must begin with a timestamp, or they will be skipped
+    /// - Only timestamps and `offset` tags are supported, others will be skipped
+    /// - Unsupported tags appearing after the timestamp may be included
+    ///   in the actual lyrics text
+    /// - Does not support extended features
     ///
     /// The _LRC (file format)_ page from Wikipedia was used as reference
     /// for implementation: <https://en.wikipedia.org/wiki/LRC_(file_format)>
     #[inline]
     #[must_use]
     pub fn try_parse_synced(contents: String) -> Lyrics {
-        let synced_lyrics: Vec<SyncedLyric> = (contents.lines())
-            .filter_map(|line| {
-                let (time, lyric) = line.split_once(']')?;
-                Some(SyncedLyric {
-                    time_ms: timestamp_to_ms(time.get(1..)?)?,
-                    lyric: lyric.to_owned(),
-                })
-            })
-            .collect();
+        let mut offset_ms = 0isize;
+        let mut synced_lyrics = Vec::<SyncedLyric>::new();
+        for line in contents.lines() {
+            let mut parts = line.split(']');
+            let Some(mut lyric) = parts.next_back().map(String::from) else {
+                continue;
+            };
+
+            let mut times = Vec::new();
+            let parts = parts.skip_while(|part| match part.get(1..).map(timestamp_to_ms) {
+                Some(Some(time)) => {
+                    times.push(time);
+                    true
+                }
+                _ => false,
+            });
+
+            // Handling for tags and ']' characters in the actual lyrics
+            let reinsert = parts.fold(String::new(), |mut reinsert, part| {
+                if let Some(Ok(offset)) = part.split_once("offset:").map(|o| o.1.trim().parse()) {
+                    offset_ms = offset;
+                }
+                reinsert.push_str(part);
+                reinsert.push(']');
+                reinsert
+            });
+            if !reinsert.is_empty() {
+                lyric = [reinsert, lyric].concat();
+            }
+
+            for time_ms in times {
+                match synced_lyrics.binary_search_by(|existing| existing.time_ms.cmp(&time_ms)) {
+                    Err(index) | Ok(index) => {
+                        synced_lyrics.insert(
+                            index,
+                            SyncedLyric {
+                                time_ms: time_ms.saturating_sub_signed(offset_ms),
+                                lyric: lyric.to_owned(),
+                            },
+                        );
+                    }
+                }
+            }
+        }
+
         match synced_lyrics.is_empty() {
             false => Lyrics::Synced(synced_lyrics),
             true => Lyrics::Unsynced(contents),

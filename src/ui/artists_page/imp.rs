@@ -2,18 +2,18 @@ use adw::{prelude::*, subclass::prelude::*};
 use core::cell::{Cell, Ref, RefCell};
 use core::cmp;
 use fastrand;
+use glib::subclass::ObjectImplRef;
 use gtk::CompositeTemplate;
 use gtk::{gio, glib};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::UI_TIMEOUT;
-use crate::excuses::{EXP_INIT, EXP_RX};
+use crate::excuses::EXP_INIT;
 use crate::library::tag_list::{self, Tags};
 use crate::library::{Artists, ToQueue, ToShuffledQueue};
 use crate::player::{PlayerRequest, player_tx};
 use crate::ui::{ArtistObject, FilterMode, ItemTile, LibraryFilters, LibrarySort, LibrarySortMode};
-use crate::ui::{UpdateUI, ui_tx};
+use crate::ui::{UI_TIMEOUT, UpdateUI, ui_tx};
 use crate::util::{Forever, search};
 
 #[derive(Default, CompositeTemplate)]
@@ -133,6 +133,13 @@ impl ArtistsPage {
 
         let mut artist_filters = self.artist_filters.borrow_mut();
         let mut new_tags = Vec::with_capacity(artist_filters.tags.len());
+        let mark_filters_changed = |page: ObjectImplRef<ArtistsPage>| {
+            glib::idle_add_local_once(move || {
+                page.remember_scroll_pos();
+                page.filter.borrow().changed(gtk::FilterChange::Different);
+                page.restore_scroll_pos();
+            });
+        };
 
         let global_tags = tag_list::read_global_tags();
         if global_tags.tags().is_empty() {
@@ -167,14 +174,30 @@ impl ArtistsPage {
                         true => page.artist_filters.borrow_mut().tags.add(tag.clone()),
                         false => page.artist_filters.borrow_mut().tags.remove(&tag),
                     }
-
-                    glib::idle_add_local_once(move || {
-                        page.remember_scroll_pos();
-                        page.filter.borrow().changed(gtk::FilterChange::Different);
-                        page.restore_scroll_pos();
-                    });
+                    mark_filters_changed(page);
                 }
             ));
+
+            let toggle_all = gtk::GestureLongPress::new();
+            toggle_all.connect_pressed(glib::clone!(
+                #[weak(rename_to = page)]
+                self,
+                #[weak]
+                toggle_button,
+                move |_, _, _| {
+                    *page.artist_filters.borrow_mut().tags.get_mut() =
+                        match toggle_button.is_active() {
+                            false => tag_list::read_global_tags()
+                                .tag_names_owned()
+                                .chain(["untagged".to_owned()])
+                                .collect(),
+                            true => vec![],
+                        };
+                    page.update_tag_filter_list();
+                    mark_filters_changed(page);
+                }
+            ));
+            toggle_button.add_controller(toggle_all);
 
             self.filtered_tags.append(&toggle_button);
         }
@@ -185,32 +208,25 @@ impl ArtistsPage {
     #[template_callback]
     pub fn handle_play_now(&self) {
         let model = self.artists_grid.model().expect(EXP_INIT);
-        let n_items = model.n_items();
-        let mut artists = Vec::with_capacity(n_items as usize);
-
-        for i in 0..n_items {
-            artists.push(Arc::clone(
-                (model.item(i).unwrap().downcast_ref::<ArtistObject>())
-                    .unwrap()
-                    .shared_artist(),
-            ));
-        }
-
-        let player_tx = player_tx();
-        player_tx
-            .send(PlayerRequest::LoadQueue {
-                queue: match self.shuffle.get() {
-                    true => artists.to_shuffled_queue(),
-                    false => artists.to_queue(),
-                },
-                shuffled: None,
-                track: 0,
+        let artists: Artists = (0..model.n_items())
+            .map(|i| {
+                Arc::clone((model.item(i).and_downcast::<ArtistObject>().unwrap()).shared_artist())
             })
-            .expect(EXP_RX);
-        let _ = player_tx.send(PlayerRequest::TogglePlay(Some(true)));
+            .collect();
+        let player_tx = player_tx();
+        PlayerRequest::LoadQueue {
+            queue: match self.shuffle.get() {
+                true => artists.to_shuffled_queue(),
+                false => artists.to_queue(),
+            },
+            shuffled: None,
+            track: 0,
+        }
+        .send_with(player_tx);
+        PlayerRequest::TogglePlay(Some(true)).send_with(player_tx);
         let ui_tx = ui_tx();
-        (ui_tx.send_blocking(UpdateUI::OpenSheet(false))).expect(EXP_RX);
-        ui_tx.send_blocking(UpdateUI::FocusPlaying).expect(EXP_RX);
+        UpdateUI::OpenSheet(false).send_with(ui_tx);
+        UpdateUI::FocusPlaying.send_with(ui_tx);
     }
 
     #[inline]
@@ -357,8 +373,7 @@ impl ArtistsPage {
                     }
 
                     let song = album_locked.first_song();
-                    let info = song.info();
-                    let info = info.user();
+                    let info = song.user();
 
                     if info.added < added {
                         artist.set_added(info.added);
@@ -446,21 +461,13 @@ impl ArtistsPage {
                 .build();
             list_item
                 .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem")
+                .unwrap()
                 .set_child(Some(&artist_tile));
         });
         factory.connect_bind(move |_, list_item| {
-            let list_item = list_item
-                .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem");
-            let artist_object = list_item
-                .item()
-                .and_downcast::<ArtistObject>()
-                .expect("Needs to be ArtistObject");
-            let artist_tile = list_item
-                .child()
-                .and_downcast::<ItemTile>()
-                .expect("Needs to be ItemTile");
+            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+            let artist_object = list_item.item().and_downcast::<ArtistObject>().unwrap();
+            let artist_tile = list_item.child().and_downcast::<ItemTile>().unwrap();
 
             artist_tile.set_info(
                 &artist_object.artist(),
@@ -468,13 +475,8 @@ impl ArtistsPage {
             );
         });
         factory.connect_unbind(|_, list_item| {
-            let list_item = list_item
-                .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem");
-            let artist_tile = list_item
-                .child()
-                .and_downcast::<ItemTile>()
-                .expect("Needs to be ItemTile");
+            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+            let artist_tile = list_item.child().and_downcast::<ItemTile>().unwrap();
 
             artist_tile.reset_bindings();
         });
@@ -507,7 +509,7 @@ impl ObjectImpl for ArtistsPage {
                     .unwrap()
                     .shared_artist(),
             );
-            (ui_tx().send_blocking(UpdateUI::ArtistPage(artist))).expect(EXP_RX);
+            UpdateUI::ArtistPage(artist).send();
         });
 
         // Restore the previous scroll position if pending, and update sort fields

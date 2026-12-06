@@ -13,9 +13,6 @@
           <object class="AdwPreferencesRow">
             <child>
               <object class="GtkBox">
-                <style>
-                  <class name="horizontal"/>
-                </style>
                 <property name="margin-top">12</property>
                 <property name="margin-bottom">12</property>
                 <property name="margin-start">12</property>
@@ -70,6 +67,16 @@
         <property name="title" translatable="yes">Directories</property>
         <child type="header-suffix">
           <object class="GtkBox">
+            <child>
+              <object class="GtkButton">
+                <signal name="clicked" handler="handle_library_data_dialog" swapped="true"/>
+                <property name="icon-name">document-properties-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Library Settings</property>
+                <style>
+                  <class name="flat"/>
+                </style>
+              </object>
+            </child>
             <child>
               <object class="GtkButton" id="refresh_library_button">
                 <signal name="clicked" handler="handle_refresh_library" swapped="true"/>
@@ -183,8 +190,6 @@
               <object class="GtkCheckButton" id="new_queue">
                 <signal name="notify::active" handler="handle_collapse_queue_rows" swapped="true"/>
                 <signal name="notify::active" handler="handle_update_new_queue_choice" swapped="true"/>
-                <!-- <property name="height-request">8</property> -->
-                <!-- <property name="width-request">8</property> -->
                 <property name="vexpand">false</property>
                 <property name="hexpand">false</property>
                 <property name="valign">center</property>
@@ -233,8 +238,6 @@
             <child type="prefix">
               <object class="GtkCheckButton" id="empty_queue">
                 <signal name="notify::active" handler="handle_collapse_queue_rows" swapped="true"/>
-                <!-- <property name="height-request">8</property> -->
-                <!-- <property name="width-request">8</property> -->
                 <property name="vexpand">false</property>
                 <property name="hexpand">false</property>
                 <property name="valign">center</property>
@@ -251,7 +254,7 @@
       </object>
     </child>
 
-    About
+    Info
     <child>
       <object class="AdwPreferencesGroup">
         <property name="hexpand">true</property>

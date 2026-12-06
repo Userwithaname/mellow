@@ -1,3 +1,4 @@
+use core::time::Duration;
 use std::sync::OnceLock;
 
 mod actions;
@@ -12,7 +13,9 @@ mod gtk_ext;
 mod item_row;
 mod item_tile;
 mod library_page;
+mod library_settings_dialog;
 mod list_row;
+mod lyric_object;
 mod lyrics_page;
 mod main_player;
 mod queue_item_object;
@@ -25,11 +28,11 @@ mod song_page;
 mod songs_page;
 mod window;
 
-pub use album_object::{AlbumData, AlbumObject};
+pub use album_object::AlbumObject;
 pub use album_page::AlbumPage;
 pub use albums_page::AlbumsPage;
 pub use application::Application;
-pub use artist_object::{ArtistData, ArtistObject};
+pub use artist_object::ArtistObject;
 pub use artist_page::ArtistPage;
 pub use artists_page::ArtistsPage;
 pub use item_row::ItemRow;
@@ -37,23 +40,25 @@ pub use item_tile::ItemTile;
 pub use library_page::filter::{FilterMode, LibraryFilters};
 pub use library_page::sort::{LibrarySort, LibrarySortMode, Sortable};
 pub use library_page::{LibraryObject, LibraryPage, SubpageType};
+pub use library_settings_dialog::LibrarySettingsDialog;
 pub use list_row::ListRow;
 pub use lyrics_page::LyricsPage;
 pub use main_player::MainPlayer;
-pub use queue_item_object::{QueueItemData, QueueItemObject};
+pub use queue_item_object::QueueItemObject;
 pub use queue_page::QueuePage;
 pub use queue_subpage::QueueSubpage;
 pub use rating::Rating;
 pub use settings_page::{SettingsPage, StartupQueueChoice};
-pub use song_object::{SongData, SongObject};
+pub use song_object::SongObject;
 pub use song_page::SongPage;
 pub use songs_page::SongsPage;
 pub use window::Window;
 
-use crate::excuses::EXP_RX;
 use crate::library::{Albums, Artists, Songs, ToQueue};
 use crate::library::{SharedAlbum, SharedArtist, SharedSong};
 use crate::player::QueueItem;
+
+pub const UI_TIMEOUT: Duration = Duration::from_millis(1000 / 60);
 
 static UI_TX: OnceLock<async_channel::Sender<UpdateUI>> = OnceLock::new();
 /// Returns the channel sender for sending requests to the UI using `UpdateUI`
@@ -77,6 +82,7 @@ pub fn init_ui_tx(
 }
 
 pub type ToastButtonAction = Box<(&'static str, Box<dyn Fn() + Send + 'static>)>;
+#[must_use = "Use `.send` or `.send_with` to send through the channel"]
 pub enum UpdateUI {
     PlayerState {
         playing: bool,
@@ -127,23 +133,28 @@ pub enum UpdateUI {
     /// Updates the library artists
     SetLibraryArtists(Artists),
 
-    /// Prompts the library UI to assign the now-loaded song artwork for the item at index
+    /// Assigns the library 'Songs' page UI artwork for the item at `index`, if loaded on `song`
     LibrarySongLoaded {
         index: usize,
         song: SharedSong,
     },
-    /// Prompts the library UI to assign the now-loaded album artwork for the item at index
-    /// The `song` field is the song the info will be read from (usually first song)
+    /// Assigns the library 'Albums' page UI artwork for the item at `index`, if loaded on `song`
+    /// The `song` field is where the info will be read from (usually the first song on the album)
     LibraryAlbumLoaded {
         index: usize,
         song: SharedSong,
     },
-    /// Prompts the queue UI to assign the now-loaded song artwork for the item at index
-    QueueSongLoaded {
+    /// Assigns the queue UI song info for the item at `index`, if loaded on `item`
+    QueueInfoLoaded {
+        index: usize,
+        item: QueueItem,
+    },
+    /// Assigns the artwork for the queue item at `index`, if loaded on `song`
+    QueueArtworkLoaded {
         index: usize,
         song: SharedSong,
     },
-    /// Prompts the album page UI to assign the now-loaded album artwork for the page at index
+    /// Assigns the artwork for the album page page at `index`, if loaded on `song`
     /// The `song` field is the song the info will be read from (usually first song)
     AlbumPageLoaded {
         index: usize,
@@ -183,26 +194,40 @@ pub enum UpdateUI {
     /// Dismisses all visible toast notifications
     DismissNotifications,
 
+    /// Closes the program, or shows a toast beforehand so the user may cancel if the overlay is open
+    ScheduledShutdown,
     /// Causes the channel to ignore any further requests (but does not close it)
     Uninit,
 
     /// Displays an error message informing the user that a component has crashed
     CrashNotice(String),
 }
+impl UpdateUI {
+    /// Sends the `UpdateUI` request through the UI channel
+    ///
+    /// # Safety
+    /// Do not call before `init_channels()` (same as `ui_tx()`)
+    #[inline]
+    pub fn send(self) {
+        let _ = ui_tx().send_blocking(self);
+    }
+    /// Sends the `UpdateUI` request using the given `sender`
+    #[inline]
+    pub fn send_with(self, sender: &async_channel::Sender<UpdateUI>) {
+        let _ = sender.send_blocking(self);
+    }
+}
 
 /// Shows the 'Playing' tab in the UI
-///
-/// # Panics
-/// The function panics if the UI channel is closed
 pub fn show_queue() {
     let ui_tx = ui_tx();
-    ui_tx.send_blocking(UpdateUI::FocusPlaying).expect(EXP_RX);
+    UpdateUI::FocusPlaying.send_with(ui_tx);
 
     // NOTE: This will not close the lyrics page, if open
-    let _ = ui_tx.send_blocking(UpdateUI::CloseQueueSubpage);
+    UpdateUI::CloseQueueSubpage.send_with(ui_tx);
 
     // IDEA: Also scroll to a specified item in the queue
 
     // Re-open the overlay in case it was closed
-    let _ = ui_tx.send_blocking(UpdateUI::OpenSheet(true));
+    UpdateUI::OpenSheet(true).send_with(ui_tx);
 }

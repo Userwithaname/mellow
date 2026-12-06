@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template class="MellowLibrarySettingsDialog" parent="AdwPreferencesDialog">
+    <property name="title">Library Settings</property>
+
+    <child>
+      <object class="AdwPreferencesPage">
+        <property name="hexpand">true</property>
+
+        Library Data
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="hexpand">true</property>
+            <property name="title" translatable="yes">Library Data</property>
+            <child>
+              <object class="AdwSwitchRow" id="enable_backups">
+                <property name="title">Backup Before Writing</property>
+                <property name="tooltip-text" translatable="yes">When enabled, one previous version of the library songs data will always be kept</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwButtonRow">
+                <signal name="activated" handler="handle_recover_backup" swapped="true"/>
+                <property name="activatable">true</property>
+                <property name="title">Attempt Data Recovery</property>
+                <property name="tooltip-text" translatable="yes">Attempt to recover lost library data if it is still available in the configuration on disk (enable backups for more reliable results)</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwButtonRow">
+                <signal name="activated" handler="handle_import_songs" swapped="true"/>
+                <property name="activatable">true</property>
+                <property name="title">Import Data From File</property>
+                <property name="tooltip-text" translatable="yes">Select a file to combine it with your library data</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwButtonRow">
+                <signal name="activated" handler="handle_export_songs" swapped="true"/>
+                <property name="activatable">true</property>
+                <property name="title">Export Data To File</property>
+                <property name="tooltip-text" translatable="yes">Save your existing library data configuration to a new file</property>
+              </object>
+            </child>
+          </object>
+        </child>
+
+        Cache Management
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="hexpand">true</property>
+            <property name="title" translatable="yes">Cache Management</property>
+            <child>
+              <object class="AdwSwitchRow" id="enable_thumbnail_caching">
+                <signal name="notify::active" handler="handle_set_thumbnail_caching" swapped="true"/>
+                <property name="title">Enable Thumbnail Caching</property>
+                <property name="tooltip-text" translatable="yes">Loading cached thumbnails is generally faster and more power efficient, but storing the cache requires more disk space
+
+Note: Due to a known issue, disabling this option currently results in increased memory usage</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwButtonRow">
+                <property name="activatable">true</property>
+                <signal name="activated" handler="handle_reset_failed_thumbnails" swapped="true"/>
+                <property name="title">Reset Failed Thumbnails</property>
+                <property name="tooltip-text" translatable="yes">Remove failed thumbnails from the cache</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwButtonRow">
+                <signal name="activated" handler="handle_reset_all_thumbnails" swapped="true"/>
+                <property name="activatable">true</property>
+                <property name="title">Reset All Thumbnails</property>
+                <property name="tooltip-text" translatable="yes">Remove all thumbnails from the cache</property>
+                <style>
+                  <class name="destructive-action"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="AdwButtonRow">
+                <signal name="activated" handler="handle_reload_all_tags" swapped="true"/>
+                <property name="activatable">true</property>
+                <property name="title">Reload All Tags</property>
+                <property name="tooltip-text" translatable="yes">Rebuild the library and reload info for all songs (may take a long time; ratings and library data will be preserved)</property>
+                <style>
+                  <class name="destructive-action"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

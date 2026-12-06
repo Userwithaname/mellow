@@ -2,12 +2,13 @@ use core::error::Error;
 use core::hint::cold_path;
 use gst::prelude::*;
 use gst::{ClockTime, SeekFlags, State};
+use std::fs;
 use std::sync::{OnceLock, mpsc};
 
-use crate::UI_TIMEOUT;
-use crate::excuses::{EXP_RX, INIT_ERR};
+use crate::excuses::INIT_ERR;
+use crate::library::song::SharedSongExt;
 use crate::library::unload_unused::UsedBy;
-use crate::ui::{UpdateUI, ui_tx};
+use crate::ui::{UI_TIMEOUT, UpdateUI, ui_tx};
 use crate::util::hint::cold_expression;
 use crate::util::wrap_index;
 
@@ -38,6 +39,7 @@ pub fn init_player_tx(
     PLAYER_TX.set(player_tx)
 }
 
+#[must_use = "Use `.send` or `.send_with` to send through the channel"]
 pub enum PlayerRequest {
     /// Play or pause depending on the current state
     TogglePlay(Option<bool>),
@@ -110,53 +112,19 @@ pub enum PlayerRequest {
     /// (save queue: `bool`, save time: `bool`)
     Uninit(bool, bool),
 }
-
-// Manual `Debug` implementation is required by certain variants
-impl core::fmt::Debug for PlayerRequest {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(
-            f,
-            "{}",
-            match self {
-                Self::TogglePlay(play) => format!("TogglePlay({play:?})"),
-                Self::SkipPrevious => "SkipPrevious".to_owned(),
-                Self::SkipNext => "SkipNext".to_owned(),
-                Self::SkipTo(index) => format!("SkipTo({index})"),
-                Self::Seek(pos) => format!("Seek({pos})"),
-                Self::SeekDone => "SeekDone".to_owned(),
-                Self::SeekToTime(time) => format!("SeekToTime({time})"),
-                Self::LoadNext => "LoadNext".to_owned(),
-                Self::SongEnd => "SongEnd".to_owned(),
-                Self::LoadQueue {
-                    queue,
-                    shuffled: Some(shuffled),
-                    track,
-                } => format!(
-                    "LoadQueue((…, Some(), {track})): {} items, {} shuffled",
-                    queue.len(),
-                    shuffled.len()
-                ),
-                Self::LoadQueue { queue, track, .. } =>
-                    format!("LoadQueue((…, None, {track})): {} items", queue.len()),
-                Self::AppendQueue(queue) => format!("AppendQueue(…): {} items", queue.len()),
-                Self::Append(_) => "Append(…)".to_owned(),
-                Self::Reorder { from, to } => format!("Reorder({from}, {to})"),
-                Self::Shift { from, by } => format!("Shift({from}, {by})"),
-                Self::InsertAt(item) => format!("InsertAt({}, …)", item.0),
-                Self::InsertItems(items) => format!("InsertItems(…): {} items", items.len()),
-                Self::InsertRelative(item) => format!("InsertRelative({}, …)", item.0),
-                Self::ReplaceItems(items) => format!("ReplaceItems(…): {} items", items.len()),
-                Self::RemoveItem(index) => format!("RemoveItem({index})"),
-                Self::RemoveItems(indexes) => format!("RemoveItems{indexes:?}"),
-                Self::Undo => String::from("Undo"),
-                Self::SetVolume(volume) => format!("SetVolume({volume})"),
-                Self::SetShuffle(shuffle) => format!("SetShuffle({shuffle})"),
-                Self::SetRepeat(repeat) => format!("SetRepeat({repeat})"),
-                Self::SetGapless(gapless) => format!("SetGapless({gapless})"),
-                Self::ValidateFilePaths => "ValidateFilePaths".to_owned(),
-                Self::Uninit(save, time) => format!("Uninit({save}, {time})"),
-            }
-        )
+impl PlayerRequest {
+    /// Sends the `PlayerRequest` variant through the player channel
+    ///
+    /// # Safety
+    /// Do not call before `init_channels()` (same as `player_tx()`)
+    #[inline]
+    pub fn send(self) {
+        let _ = player_tx().send(self);
+    }
+    /// Sends the `PlayerRequest` variant using the given `sender`
+    #[inline]
+    pub fn send_with(self, sender: &mpsc::Sender<PlayerRequest>) {
+        let _ = sender.send(self);
     }
 }
 
@@ -215,19 +183,12 @@ impl Player {
     ///
     /// # Errors
     /// The function may error upon handling a request:
-    /// - If a required channel receiver is closed
-    /// - Due to an unhandled `GStreamer` error
-    ///
-    /// # Panics
-    /// The function may panic when handling a request
-    /// in some cases, such as:
-    /// - A required channel receiver is closed
-    /// - A crash occurs in `GStreamer`
+    /// - If a `GStreamer` error has not been handled
     pub fn controller(mut self) -> Result<(), Box<dyn Error>> {
         // Required for gapless playback
         self.backend.connect("about-to-finish", false, move |_| {
             // Cannot fail because the receiver is owned by `self`
-            let _ = player_tx().send(PlayerRequest::SongEnd);
+            PlayerRequest::SongEnd.send();
             None
         });
 
@@ -238,11 +199,14 @@ impl Player {
                 continue;
             };
 
+            #[cfg(feature = "verbose-logs")]
+            dbg!(&player_request);
+
             // Unit comparisons are used to avoid calling `continue`, so the branches fit on one line.
             // To update the player, use `== ()` or `true`
             // To skip updating the player, use `!= ()`, `false`, or `continue`
-            #[allow(clippy::unit_cmp)]
-            if match dbg!(player_request) {
+            #[allow(clippy::unit_cmp, reason = "So more branches fit on one line")]
+            if match player_request {
                 PlayerRequest::LoadQueue {
                     queue,
                     shuffled,
@@ -300,13 +264,8 @@ impl Player {
                     true
                 }
                 PlayerRequest::InsertRelative(item) => {
-                    self.insert_to_queue(
-                        match item.0 >= 0 {
-                            true => self.queue.index() + item.0 as usize,
-                            false => self.queue.index() - -item.0 as usize,
-                        },
-                        item.1,
-                    );
+                    // Skipping overflow check since `insert_to_queue` will panic if OOB
+                    self.insert_to_queue(self.queue.index().wrapping_add_signed(item.0), item.1);
                     self.queue.ui_update_queue();
                     self.queue.ui_validate_queue_subpage_index();
                     true
@@ -324,7 +283,7 @@ impl Player {
                     true
                 }
                 PlayerRequest::RemoveItem(index) => {
-                    self.queue.create_snapshot_for_action(
+                    self.queue.create_undo_snapshot(
                         UndoAction::Removed(vec![index]), //
                     );
                     self.remove_item(index);
@@ -333,7 +292,7 @@ impl Player {
                     continue;
                 }
                 PlayerRequest::RemoveItems(indexes) => {
-                    self.queue.create_snapshot_for_action(
+                    self.queue.create_undo_snapshot(
                         UndoAction::Removed(indexes.clone()), //
                     );
                     for index in indexes {
@@ -397,7 +356,7 @@ impl Player {
             }
             QueueItem::Stopper(_) => {
                 if (self.queue.remove_current().as_stopper()).should_close_player() {
-                    let _ = ui_tx().send_blocking(UpdateUI::RunAction("app.quit"));
+                    UpdateUI::ScheduledShutdown.send();
                 }
                 self.queue.ui_update_queue();
                 self.queue.ui_validate_queue_subpage_index();
@@ -412,12 +371,11 @@ impl Player {
     /// If `shuffled` is `Some`, shuffle mode is enabled, and the
     /// provided queue is used. If the `shuffled` queue is empty,
     /// a new one is created.
-    ///
-    /// # Panics
-    /// Panics if the UI channel is closed
     #[inline]
     fn load_queue(&mut self, queue: Vec<QueueItem>, shuffled: Option<Vec<usize>>, index: usize) {
         if index >= queue.len() {
+            cold_path();
+
             if !queue.is_empty() {
                 // Fallback to 0 if `index` is out of bounds
                 return self.load_queue(queue, shuffled, 0);
@@ -428,7 +386,7 @@ impl Player {
             self.queue.ui_update_queue();
             self.ui_update_song_info();
             Self::ui_open_playing();
-            return cold_path();
+            return;
         }
 
         // Display the current song info in the UI as soon as possible
@@ -436,10 +394,10 @@ impl Player {
             None => &queue[index],
             Some(shuffled) => &queue[shuffled[index]],
         });
-        (ui_tx().send_blocking(UpdateUI::SongInfo {
+        UpdateUI::SongInfo {
             item: QueueItem::clone(&queue_item),
-        }))
-        .expect(EXP_RX);
+        }
+        .send();
 
         self.queue.load_new(queue, shuffled);
         self.skip_to(index);
@@ -449,23 +407,17 @@ impl Player {
 
         // Load the current thumbnail and artwork before updating the UI queue
         queue_item.map_song(|song| {
-            let mut info = song.info();
-            drop(info.load_thumbnail(UsedBy::SongQueue));
-            info.load_detailed();
+            drop(song.load_thumbnail(UsedBy::SongQueue, true));
+            song.load_detailed();
         });
 
-        let _ = ui_tx().send_blocking(UpdateUI::ExitQueueSelection);
+        UpdateUI::ExitQueueSelection.send();
         self.queue.ui_update_queue();
     }
 
     /// Starts or pauses playback depending on state
     fn play_or_pause(&mut self) {
-        // WORKAROUND: Set `self.seeking = false` because the seek bar release callback
-        // doesn't work on some systems. This makes the player function properly again
-        // after pressing the pause button to resume the playback.
-        // Remove when the seek bar works properly on all systems.
-        self.seeking = false;
-
+        self.seeking = false; // Not needed, but just in case seeking issues ever re-surface
         self.request_state(match self.backend.current_state() {
             State::Playing => State::Paused,
             _ => State::Playing,
@@ -496,16 +448,16 @@ impl Player {
     fn move_next(&mut self, count_played: bool) {
         if count_played {
             // TODO: More advanced play counting (seeking to the end should not count)
-            self.queue.current().as_song().info().played();
+            self.queue.current().as_song().played();
         }
         self.queue.pending_track = true;
         self.queue.move_next();
     }
 
-    /// Skips to next track
+    /// Skips to the next track
     fn skip_next(&mut self) -> Result<(), gst::StateChangeError> {
         if self.next_song_loaded {
-            return self.repeat_song();
+            return self.repeat_song(); // "Repeats" the pre-loaded song, equivalent to skipping
         }
         self.backend.set_property("instant-uri", true);
         if !self.queue.get_repeat()
@@ -628,7 +580,7 @@ impl Player {
         } else if self.current_state == State::Playing {
             // Skip the current song if the song has ended
             // or the playback time/duration cannot be determined
-            player_tx().send(PlayerRequest::SkipNext).expect(EXP_RX);
+            PlayerRequest::SkipNext.send();
         }
 
         self.request_state(self.current_state);
@@ -642,7 +594,7 @@ impl Player {
     fn unload_gapless_restore_time(&mut self) {
         let Some(pos) = self.backend.query_position::<ClockTime>() else {
             eprintln!("Could not determine playback time; skipping");
-            let _ = player_tx().send(PlayerRequest::SkipNext);
+            PlayerRequest::SkipNext.send();
             return;
         };
 
@@ -651,8 +603,8 @@ impl Player {
         // Seek to the same time the player was at before, or skip the song
         if self.seek_to_time(pos).is_err() {
             eprintln!("Could not restore playback time; skipping");
-            self.queue.current().map_song(|song| song.info().played());
-            let _ = player_tx().send(PlayerRequest::SkipNext);
+            self.queue.current().map_song(|song| song.played());
+            PlayerRequest::SkipNext.send();
         }
     }
     /// Unloads the gaplessly loaded track by restarting the stream
@@ -667,7 +619,7 @@ impl Player {
         self.skip_prev(); // Skip back to the currently playing track
         self.update();
         self.wait_for_gstreamer_state();
-        self.queue.current().as_song().info().deduct_played();
+        self.queue.current().as_song().deduct_played();
         Ok(())
     }
 
@@ -750,11 +702,11 @@ impl Player {
         let playing = state.0.is_ok() && matches!(state.1, State::Playing);
         #[cfg(feature = "verbose-logs")]
         println!("ui_set_state(playing: {playing}, interactive: {interactive})");
-        (ui_tx().send_blocking(UpdateUI::PlayerState {
+        UpdateUI::PlayerState {
             playing,
             interactive,
-        }))
-        .expect(EXP_RX);
+        }
+        .send();
     }
 
     /// Sends the current song info to the UI receiver
@@ -766,20 +718,20 @@ impl Player {
             false => QueueItem::clone(self.queue.current()),
             true => QueueItem::new_stopper(false),
         };
-        (ui_tx().send_blocking(UpdateUI::SongInfo { item })).expect(EXP_RX);
+        UpdateUI::SongInfo { item }.send();
     }
 
     /// Sends the current playback time to the UI receiver
     fn ui_set_time(&self) {
         let time = self.current_time().map(ClockTime::mseconds);
-        (ui_tx().send_blocking(UpdateUI::PlayerTime { time })).expect(EXP_RX);
+        UpdateUI::PlayerTime { time }.send();
     }
 
     /// Requests the UI to open the music library
     fn ui_open_playing() {
         let ui_tx = ui_tx();
-        ui_tx.send_blocking(UpdateUI::FocusPlaying).expect(EXP_RX);
-        (ui_tx.send_blocking(UpdateUI::OpenSheet(true))).expect(EXP_RX);
+        UpdateUI::FocusPlaying.send_with(ui_tx);
+        UpdateUI::OpenSheet(true).send_with(ui_tx);
     }
 
     fn wait_for_gstreamer_state(&mut self) {
@@ -806,10 +758,10 @@ impl Player {
                     if self.queue.has_next() {
                         println!("Moving to next track due to end of stream");
                         self.request_state(State::Playing);
-                        player_tx().send(PlayerRequest::LoadNext).expect(EXP_RX);
+                        PlayerRequest::LoadNext.send();
                     } else {
                         println!("Stopping player due to end of queue");
-                        self.queue.current().as_song().info().played();
+                        self.queue.current().as_song().played();
                         self.request_state(State::Null);
                         self.queue.pending_track = true;
                         self.update();
@@ -855,15 +807,22 @@ impl Player {
         self.next_song_loaded = false;
 
         let ui_tx = ui_tx();
-        let _ = ui_tx.send_blocking(UpdateUI::PlayerState {
+        UpdateUI::PlayerState {
             playing: false,
             interactive: true,
-        });
-        let _ = ui_tx.send_blocking(UpdateUI::DismissNotifications);
-        let _ = ui_tx.send_blocking(UpdateUI::Notification(
-            "A playback error has occurred".to_owned(),
+        }
+        .send_with(ui_tx);
+        UpdateUI::DismissNotifications.send_with(ui_tx);
+        UpdateUI::Notification(
+            if (self.queue.current()).is_song_and(|song| !fs::exists(&song.path).unwrap_or(false)) {
+                "File not found"
+            } else {
+                "A playback error has occurred"
+            }
+            .to_owned(),
             None, // IDEA: "Details" button to show the full error message in a pop-up window
-        ));
+        )
+        .send_with(ui_tx);
     }
 
     /// Uninitializes the player and writes the queue to disk
@@ -875,5 +834,55 @@ impl Player {
         self.queue.save_queue(save_queue, time_ms);
         self.queue.save_shuffled_queue(save_queue);
         let _ = self.backend.set_state(State::Null);
+    }
+}
+
+// Certain variant types do not implement `Debug`, so this needs to be done manually
+#[cfg(feature = "verbose-logs")]
+impl core::fmt::Debug for PlayerRequest {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "{}",
+            match self {
+                Self::TogglePlay(play) => format!("TogglePlay({play:?})"),
+                Self::SkipPrevious => "SkipPrevious".to_owned(),
+                Self::SkipNext => "SkipNext".to_owned(),
+                Self::SkipTo(index) => format!("SkipTo({index})"),
+                Self::Seek(pos) => format!("Seek({pos})"),
+                Self::SeekDone => "SeekDone".to_owned(),
+                Self::SeekToTime(time) => format!("SeekToTime({time})"),
+                Self::LoadNext => "LoadNext".to_owned(),
+                Self::SongEnd => "SongEnd".to_owned(),
+                Self::LoadQueue {
+                    queue,
+                    shuffled: Some(shuffled),
+                    track,
+                } => format!(
+                    "LoadQueue((…, Some(), {track})): {} items, {} shuffled",
+                    queue.len(),
+                    shuffled.len()
+                ),
+                Self::LoadQueue { queue, track, .. } =>
+                    format!("LoadQueue((…, None, {track})): {} items", queue.len()),
+                Self::AppendQueue(queue) => format!("AppendQueue(…): {} items", queue.len()),
+                Self::Append(_) => "Append(…)".to_owned(),
+                Self::Reorder { from, to } => format!("Reorder({from}, {to})"),
+                Self::Shift { from, by } => format!("Shift({from}, {by})"),
+                Self::InsertAt(item) => format!("InsertAt({}, …)", item.0),
+                Self::InsertItems(items) => format!("InsertItems(…): {} items", items.len()),
+                Self::InsertRelative(item) => format!("InsertRelative({}, …)", item.0),
+                Self::ReplaceItems(items) => format!("ReplaceItems(…): {} items", items.len()),
+                Self::RemoveItem(index) => format!("RemoveItem({index})"),
+                Self::RemoveItems(indexes) => format!("RemoveItems{indexes:?}"),
+                Self::Undo => String::from("Undo"),
+                Self::SetVolume(volume) => format!("SetVolume({volume})"),
+                Self::SetShuffle(shuffle) => format!("SetShuffle({shuffle})"),
+                Self::SetRepeat(repeat) => format!("SetRepeat({repeat})"),
+                Self::SetGapless(gapless) => format!("SetGapless({gapless})"),
+                Self::ValidateFilePaths => "ValidateFilePaths".to_owned(),
+                Self::Uninit(save, time) => format!("Uninit({save}, {time})"),
+            }
+        )
     }
 }

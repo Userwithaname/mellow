@@ -12,8 +12,8 @@ pub trait Ratable {
 pub struct SongRating(u8);
 
 impl SongRating {
-    const STARS_MASK: u8 = 0b0000_0111;
-    const FAVORITE_MASK: u8 = 0b0000_1000;
+    const STARS_MASK: u8 = 0b0111;
+    const FAVORITE_MASK: u8 = 0b1000;
 
     /// Returns a new `SongRating`
     ///

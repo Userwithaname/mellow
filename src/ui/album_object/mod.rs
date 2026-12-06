@@ -4,17 +4,16 @@ use glib::{Object, object::ObjectExt};
 use gtk::{gdk, glib};
 use std::sync::Arc;
 
+use crate::library::song::SharedSongExt;
 use crate::library::unload_unused::UsedBy;
 use crate::library::{Library, SharedAlbum, library_tx};
-use crate::ui::{LibraryObject, LibrarySort, Sortable, UpdateUI, ui_tx};
+use crate::ui::{LibraryObject, LibrarySort, Sortable, UpdateUI};
 
 mod imp;
 
 glib::wrapper! {
-    /// # Safety
-    /// Either construct using `AlbumObject::new()`, or ensure
-    /// that `….imp().first_song` is initialized if constructing
-    /// manually. Failing to do so will lead to undefined behavior.
+    /// # Safety invariants
+    /// `shared_album` on `imp::AlbumObject` must be assigned (construct using `AlbumObject::new()`)
     pub struct AlbumObject(ObjectSubclass<imp::AlbumObject>);
 }
 
@@ -56,8 +55,8 @@ impl AlbumObject {
         Library::run_task(library_tx(), move || {
             if is_visible.load(Ordering::Acquire) {
                 let song = Arc::clone(album.lock().unwrap().first_song());
-                drop(song.info().load_thumbnail(UsedBy::Library));
-                let _ = ui_tx().send_blocking(UpdateUI::LibraryAlbumLoaded { index, song });
+                drop(song.load_thumbnail(UsedBy::Library, false));
+                UpdateUI::LibraryAlbumLoaded { index, song }.send();
             }
         });
     }
@@ -80,8 +79,7 @@ impl AlbumObject {
         // NOTE: Unloading in the background in case the `RwLock` is busy
         Library::run_task(library_tx(), move || {
             if !is_visible.load(Ordering::Acquire) {
-                (album.lock().unwrap().first_song().info())
-                    .mark_thumbnail_unused_by(UsedBy::Library);
+                (album.lock().unwrap().first_song()).mark_thumbnail_unused_by(UsedBy::Library);
             }
         });
     }

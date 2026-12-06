@@ -1,7 +1,4 @@
-use glib::{UserDirectory, home_dir, user_cache_dir, user_config_dir, user_special_dir};
-use gtk::glib;
-use std::sync::{LazyLock, mpsc};
-use std::time::Duration;
+use std::sync::mpsc;
 
 use crate::library::{LibraryRequest, init_library_tx};
 use crate::mpris::{UpdateMPRIS, init_mpris_tx};
@@ -17,19 +14,6 @@ pub mod shortcuts;
 pub mod ui;
 pub mod util;
 
-static CACHE_DIR: LazyLock<String> =
-    LazyLock::new(|| [user_cache_dir().to_str().unwrap(), "/mellow/"].concat());
-static CONFIG_DIR: LazyLock<String> =
-    LazyLock::new(|| [user_config_dir().to_str().unwrap(), "/mellow/"].concat());
-static MUSIC_DIR: LazyLock<String> = LazyLock::new(|| {
-    user_special_dir(UserDirectory::Music).map_or_else(
-        || [home_dir().to_str().unwrap(), "/Music/"].concat(),
-        |dir| dir.to_str().unwrap().to_owned(),
-    )
-});
-
-pub const UI_TIMEOUT: Duration = Duration::from_millis(1000 / 60);
-
 type ChannelReceivers = (
     mpsc::Receiver<PlayerRequest>,
     mpsc::Receiver<LibraryRequest>,
@@ -39,14 +23,15 @@ type ChannelReceivers = (
 #[derive(Debug)]
 pub struct AlreadyInitializedError;
 
-/// Initializes the channel senders (`ui_tx`/`player_tx`/`library_tx`),
-/// and returns their receivers, which should be forwarded to the
-/// respective `init` functions.
+/// Initializes the component channels and returns their receivers
+///
+/// The returned channel receivers should be passed to their respective
+/// components' `init` functions
 ///
 /// # Errors
 /// Function returns an error if the channels were already initialized
 #[inline]
-#[must_use = "Caution: Channel receivers must be used, otherwise the channels will close"]
+#[must_use = "Channel receivers should be passed to their respective components' `init` functions"]
 pub fn init_channels() -> Result<ChannelReceivers, AlreadyInitializedError> {
     let (player_tx, player_rx) = mpsc::channel::<PlayerRequest>();
     let (library_tx, library_rx) = mpsc::channel::<LibraryRequest>();
@@ -59,45 +44,4 @@ pub fn init_channels() -> Result<ChannelReceivers, AlreadyInitializedError> {
     let _ = init_mpris_tx(mpris_tx);
 
     Ok((player_rx, library_rx, ui_rx, mpris_rx))
-}
-
-/// Returns the music directory path
-#[inline]
-#[must_use]
-pub fn music_dir() -> &'static String {
-    &MUSIC_DIR
-}
-/// Returns the cache directory path
-#[inline]
-#[must_use]
-pub fn cache_dir() -> &'static String {
-    &CACHE_DIR
-}
-/// Returns the configuration directory path
-#[inline]
-#[must_use]
-pub fn config_dir() -> &'static String {
-    &CONFIG_DIR
-}
-/// Returns the `songs` file path, which contains the serialized info of library songs
-#[inline]
-#[must_use]
-pub fn songs_file() -> String {
-    [config_dir(), "songs"].concat()
-}
-/// Returns the `queue` file path, used to restore the previous queue
-///
-/// # Safety
-/// Causes undefined behavior if called before `init_globals`
-#[inline]
-#[must_use]
-pub fn queue_file() -> String {
-    [config_dir(), "queue"].concat()
-}
-/// Returns the `shuffled_queue` file path, used to remember
-/// the previous shuffled songs order in the restored queue
-#[inline]
-#[must_use]
-pub fn shuffled_queue_file() -> String {
-    [config_dir(), "shuffled_queue"].concat()
 }

@@ -2,6 +2,7 @@ use adw::{prelude::*, subclass::prelude::*};
 use core::cell::Ref;
 use gtk::{gdk, glib};
 
+use crate::excuses::EXP_INIT;
 use crate::player::QueueItem;
 use crate::ui::QueueSubpage;
 
@@ -41,15 +42,22 @@ impl QueuePage {
     pub fn get_shuffle(&self) -> bool {
         self.imp().shuffle_toggle.is_active()
     }
-    /// Sets the shuffle button state to the value of `shuffle`,
-    /// and forwards the shuffle mode to the player when handled
+    /// Sets the shuffle button state to the value of `shuffle`
+    /// (does not change the player shuffle mode)
     pub fn update_shuffle(&self, shuffle: bool) {
         let ui = self.imp();
+        #[allow(
+            clippy::missing_panics_doc,
+            reason = "Initialized in `ObjectImpl::constructed` for `imp::QueuePage`"
+        )]
+        let shuffle_signal_id = ui.shuffle_signal_handler.get().expect(EXP_INIT);
+        ui.shuffle_toggle.block_signal(shuffle_signal_id);
+        ui.shuffle_toggle.set_active(shuffle);
+        ui.shuffle_toggle.unblock_signal(shuffle_signal_id);
         ui.shuffle_toggle.set_icon_name(match shuffle {
             true => "media-playlist-shuffle-symbolic",
             false => "media-playlist-consecutive-symbolic",
         });
-        ui.shuffle_toggle.set_active(shuffle);
         ui.next_scroll_pos.set(QueueScrollAction::ToPlaying);
     }
 
@@ -59,12 +67,18 @@ impl QueuePage {
     pub fn get_repeat(&self) -> bool {
         self.imp().repeat_toggle.is_active()
     }
-    /// Sets the repeat button state to the value of `repeat`,
-    /// and forwards the repeat mode to the player when handled
-    #[inline]
+    /// Sets the repeat button state to the value of `repeat`
+    /// (does not change the player repeat mode)
     pub fn update_repeat(&self, repeat: bool) {
         let ui = self.imp();
+        #[allow(
+            clippy::missing_panics_doc,
+            reason = "Initialized in `ObjectImpl::constructed` for `imp::QueuePage`"
+        )]
+        let repeat_signal_id = ui.repeat_signal_handler.get().expect(EXP_INIT);
+        ui.repeat_toggle.block_signal(repeat_signal_id);
         ui.repeat_toggle.set_active(repeat);
+        ui.repeat_toggle.unblock_signal(repeat_signal_id);
     }
 
     /// Replaces the `queue` and `playing` index, then redraws the UI
@@ -90,8 +104,8 @@ impl QueuePage {
     #[inline]
     pub fn exit_selection(&self) {
         let queue_page = self.imp();
-        if queue_page.selections.borrow().is_some() {
-            queue_page.set_selection_mode(None);
+        if queue_page.selections.borrow().is_empty() {
+            queue_page.set_selection_mode(vec![]);
         }
     }
 
@@ -108,11 +122,16 @@ impl QueuePage {
         self.imp().queue_length.get()
     }
 
-    /// Assigns the `artwork` for the queue item at `index`
+    /// Assigns the info for the queue item at `index`, if the item is visible
     ///
-    /// The `index` is relative to the entire queue, rather than the displayed
-    /// items. If the item at `index` is currently out of view, assigning the
-    /// artwork is ignored.
+    /// The `index` refers to the entire queue, rather than the subset of visible items
+    pub fn assign_info(&self, index: usize, item: &QueueItem) {
+        self.imp().assign_info(index, item);
+    }
+
+    /// Assigns the `artwork` for the queue item at `index`, if the item is visible
+    ///
+    /// The `index` refers to the entire queue, rather than the subset of visible items
     #[inline]
     pub fn assign_artwork(&self, index: usize, artwork: Option<&gdk::Texture>) {
         self.imp().assign_artwork(index, artwork);

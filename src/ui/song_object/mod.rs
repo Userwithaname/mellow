@@ -5,17 +5,16 @@ use gtk::{gdk, glib};
 use std::sync::Arc;
 
 use crate::cold_expression;
+use crate::library::song::SharedSongExt;
 use crate::library::unload_unused::UsedBy;
 use crate::library::{Library, SharedSong, library_tx};
-use crate::ui::{LibraryObject, LibrarySort, Sortable, UpdateUI, ui_tx};
+use crate::ui::{LibraryObject, LibrarySort, Sortable, UpdateUI};
 
 mod imp;
 
 glib::wrapper! {
-    /// # Safety
-    /// Either construct using `SongObject::new()`, or ensure
-    /// that `….imp().shared_song` is initialized if constructing
-    /// manually. Failing to do so will lead to undefined behavior.
+    /// # Safety invariants
+    /// `shared_song` on `imp::SongObject` must be assigned (construct using `SongObject::new()`)
     pub struct SongObject(ObjectSubclass<imp::SongObject>);
 }
 
@@ -28,25 +27,17 @@ impl SongObject {
     /// Returns an error if the song info is not loaded
     #[inline]
     pub fn new(index: u32, song: SharedSong) -> Result<Self, InfoNotLoadedError> {
-        let (title, album, artist, year) = match &*song.info().inspect_basic() {
-            Some(info) => (
-                info.title.clone(),
-                info.album.clone(),
-                info.artist.clone(),
-                info.year as u32,
-            ),
+        let song_object: SongObject = match &*song.inspect_basic() {
+            Some(info) => Object::builder()
+                .property("index", index)
+                .property("song", &info.title)
+                .property("album", &info.album)
+                .property("artist", &info.artist)
+                .property("year", info.year as u32)
+                .build(),
             None => cold_expression! { return Err(InfoNotLoadedError) },
         };
-
-        let song_object: SongObject = Object::builder()
-            .property("index", index)
-            .property("song", title)
-            .property("album", album)
-            .property("artist", artist)
-            .property("year", year)
-            .build();
         let _ = song_object.imp().shared_song.set(song);
-
         Ok(song_object)
     }
 
@@ -64,9 +55,8 @@ impl SongObject {
 
         Library::run_task(library_tx(), move || {
             if is_visible.load(Ordering::Acquire) {
-                let mut song_info = song.info();
-                drop(song_info.load_thumbnail(UsedBy::Library));
-                let _ = ui_tx().send_blocking(UpdateUI::LibrarySongLoaded { index, song });
+                drop(song.load_thumbnail(UsedBy::Library, false));
+                UpdateUI::LibrarySongLoaded { index, song }.send();
             }
         });
     }
@@ -86,7 +76,7 @@ impl SongObject {
         // NOTE: Unloading in the background in case the `RwLock` is busy
         Library::run_task(library_tx(), move || {
             if !is_visible.load(Ordering::Acquire) {
-                song.info().mark_thumbnail_unused_by(UsedBy::Library);
+                song.mark_thumbnail_unused_by(UsedBy::Library);
             }
         });
     }
@@ -101,8 +91,8 @@ impl SongObject {
     /// Returns the `SharedSong` associated with this object
     #[inline]
     #[must_use]
-    pub fn shared_song(&self) -> SharedSong {
-        Arc::clone(self.imp().shared_song())
+    pub fn shared_song(&self) -> &SharedSong {
+        self.imp().shared_song()
     }
 
     /// Returns the ordering of `self` compared to `other`,

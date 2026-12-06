@@ -6,9 +6,9 @@ use glib::Properties;
 use gtk::{gdk, glib};
 use std::sync::Arc;
 
+use super::QueueItemData;
 use crate::library::unload_unused::UsedBy;
 use crate::player::QueueItem;
-use crate::ui::QueueItemData;
 
 #[derive(Properties, Default)]
 #[properties(wrapper_type = super::QueueItemObject)]
@@ -56,7 +56,7 @@ impl Drop for QueueItemObject {
             let Some(QueueItem::Song(song)) = self.queue_item.take() else {
                 return cold_path(); // Only songs have artworks, so this shouldn't be reached
             };
-            song.info().mark_thumbnail_unused_by(UsedBy::SongQueue);
+            song.mark_thumbnail_unused_by(UsedBy::SongQueue);
         }
     }
 }

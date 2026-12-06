@@ -1,17 +1,20 @@
 Song queue:
 
 - [x] Reorder using drag-&-drop
-  - TODO: Improvement: Scroll when reaching top/bottom edges
-    - IDEA: Also pan when dragging onto the pan button
+  - [x] Scroll when dragging items off-screen
+  - [-] Pan when dragging items past the first/last visible item
+    - FIX: Off-by-one when reordering off-screen items by more than half the queue length in repeat mode
 - [-] Multi-selection mode
   - IDEA: Shift+click to select everything between the last selected item and the clicked item
   - IDEA: Long-press+drag to select multiple items
   - IDEA: Allow reordering multiple items at once
-  - [x] Removing multiple items at once
-  - [ ] Rating multiple items at once
+  - [ ] Allow rating multiple items at once
 - [x] Display a landing page
 > The "Open from Disk" picker could be improved to accept directories as well
 - [x] Drag file/folder onto player to start a queue with them
+> Could use some visual improvements
+- IDEA: Keep stoppers at the same relative position in the queue when toggling shuffle mode
+  (for example, 5 songs ahead)
 
 Music library:
 
@@ -20,20 +23,13 @@ Music library:
 - [x] Save/load user settings and application state
   - IDEA: Remember filters?
   - IDEA: Remember if sort order was reversed(?)
-- [x] Search/filtering for songs/albums/artists pages
-- [x] Songs/albums/artists sort modes
-- [x] Songs/albums/artists filtering
-  - [x] Filter by user-assigned tags
-    - IDEA: Add a button to select/deselect all toggles
 - [x] User-assigned custom tags
-  - [x] Show suggestions when adding tags
-    - [x] It should be possible to assign pre-existing tags without needing to type
-    - [x] Typing should only be necessary when creating a new tag
-    - [x] While typing, filter existing tags and confirm to add the best candidate
-  - [x] Ability to rename existing tags (through the rating widget)
-    - TODO: There should be buttons to confirm or cancel the rename without pressing enter
-    - TODO: Keyboard navigation: make the entire tag widget focusable, and rename using F2
+  - IDEA: Keyboard navigation for renaming: make the entire tag widget focusable, and rename using F2
   - IDEA: Choose which tag suggestion is active using the arrow keys, without un-focusing the entry box
+- [ ] Multi-selection for artists/albums/songs pages
+  - [ ] Same design/behavior as for queue multi-selection (and maintain consistency going forward)
+  - [ ] Play button should only play the selected items
+  - [ ] Allow rating multiple items at once
 - [x] Artists page
   - [x] Artist subpage, accessed from each item
     - IDEA: Display average rating
@@ -41,23 +37,40 @@ Music library:
   - [x] Album subpage, accessed from each item
 - [x] Songs page
   - [x] Song subpage, accessed from each item
-- [x] Play counting
+- [ ] Directories page (for browsing by the library directory trees)
+  - [ ] The top level page should show the configured library directories
+  - [ ] Clicking on a (sub)directory should descend into that directory and show its contents
+  - [ ] Clicking on a song should open the relevant song page
+  - [ ] Play all songs within any current directory recursively by pressing the play button in the header
+  - IDEA: An 'Open With' button for opening files/directories externally
+
+Settings:
+- [x] 'Library Settings' dialog
+  - [x] 'Backup Before Writing' toggle
+    - [x] If enabled: 'Recover From Backup' button to automatically merge with data from backup
+  - [x] 'Import From File' button to open a file picker and merge the data
+  - [x] 'Export To File' button to open a file picker and save the data to it
+  - [x] 'Reset Failed Thumbnails' button
+  - [x] 'Reset Thumbnail Cache' button
+  - [x] 'Reload All Tags' button to reload all song info, but preserve their ratings/etc
+
+General:
+
+- [ ] Overlay redesign
+  - [ ] Move the overlay to a sidebar, and either:
+    - Add a button to the main player for opening the overlay and remove the bottom bar, or
+    - Use repsonsive design to switch between a sidebar and bottom sheet based on
+      window width, and keep the overlay on the side if the window is wide enough
+      so no buttons need to be added (and use the current design if not)
+  - [ ] Move the settings to a popup window, accessed from a new menu in the overlay header
+    - [ ] Apply library directory changes as a single task when the settings window is closed
 
 Other:
 
-- [ ] Highlight timed lyrics
-- [ ] Redesign the library directory settings
-  > For example, opening a separate "Directory Settings" popup window and requiring the user
-  > to apply all changes at once could work around the Flatpak freezing issue ([#21](https://github.com/Userwithaname/mellow/issues/21))
-  > and also present an opportunity to add "Import"/"Export" buttons to more easily merge
-  > library data from different systems
 - [ ] Bundle icons instead of relying on system ones
 - [x] Toast notifications
-  - IDEA: Notification for an upcoming "Pause & Close Player"
-    (something like: "The player will close after this song")
-  > This could maybe show a 'Cancel' button to turn it into a regular stopper without closing
 
-People's requests (for consideration):
+Requests:
 
 - Larger play button on the album page
   - IDEA: Display a large play icon over the album artwork when hovering with the cursor
@@ -90,6 +103,10 @@ Ideas for improvements:
       else can be moved into that overlay tab (maybe current file details/lyrics?)
 - Queue page:
   - Show a track number as well?
+- Lyrics:
+  - Extended LRC format support (Walaoke & A2 - <https://en.wikipedia.org/wiki/LRC_(file_format)>)
+    - Even if this will not be supported, it might make sense to (for example) remove the A2 word
+      timestamps so they don't show up in the lyrics
 - Song page:
   - The library song page and queue subpage could display more information
     about the song, such as track number, disc, year, duration, play count,
@@ -117,12 +134,5 @@ Meta:
 - [ ] Comply with Flathub quality guidelines: <https://docs.flathub.org/docs/for-app-authors/metainfo-guidelines/quality-guidelines>
   - TODO: Create a compliant SVG icon: <https://docs.flathub.org/docs/for-app-authors/metainfo-guidelines/quality-guidelines#app-icon>
   - TODO: Use unedited screenshots: <https://docs.flathub.org/docs/for-app-authors/metainfo-guidelines/quality-guidelines#just-the-app-window>
-  - TODO: Add release notes: <https://docs.flathub.org/docs/for-app-authors/metainfo-guidelines/quality-guidelines#release-notes>
 - [ ] Offline build support: <https://docs.flathub.org/docs/for-app-authors/requirements#no-network-access-during-build>
 > Go through everything again in detail before submitting (<https://docs.flathub.org/docs/category/for-app-authors>)
-
-GitHub:
-
-- Cleanup README & create a wiki page
-  - Move installation instructions to the wiki
-  - Add link shortcuts (see the Rust's README for reference: <https://github.com/rust-lang/rust/blob/main/README.md?plain=1>)

@@ -4,19 +4,19 @@ use core::cmp;
 use core::hint::cold_path;
 use core::sync::atomic::Ordering;
 use fastrand;
+use glib::subclass::ObjectImplRef;
 use gtk::CompositeTemplate;
 use gtk::{gdk, gio, glib};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::UI_TIMEOUT;
-use crate::excuses::{EXP_INIT, EXP_RX};
+use crate::excuses::EXP_INIT;
 use crate::library::tag_list::{self, Tags};
 use crate::library::{Songs, ToQueue};
 use crate::player::{PlayerRequest, player_tx};
 use crate::ui::gtk_ext::GtkPictureExt;
 use crate::ui::{FilterMode, ItemRow, LibraryFilters, LibrarySort, LibrarySortMode, SongObject};
-use crate::ui::{UpdateUI, ui_tx};
+use crate::ui::{UI_TIMEOUT, UpdateUI, ui_tx};
 use crate::util::{Forever, search};
 
 #[derive(Default, CompositeTemplate)]
@@ -152,31 +152,25 @@ impl SongsPage {
     #[template_callback]
     pub fn handle_play_now(&self) {
         let model = self.songs_grid.model().expect(EXP_INIT);
-        let n_items = model.n_items();
-        let mut songs = Vec::with_capacity(n_items as usize);
-
-        for i in 0..n_items {
-            songs.push(
-                (model.item(i).unwrap().downcast_ref::<SongObject>())
-                    .unwrap()
-                    .shared_song(),
-            );
-        }
-
+        let songs: Songs = (0..model.n_items())
+            .map(|i| {
+                Arc::clone((model.item(i).and_downcast::<SongObject>().unwrap()).shared_song())
+            })
+            .collect();
         let player_tx = player_tx();
-        (player_tx.send(PlayerRequest::LoadQueue {
+        PlayerRequest::LoadQueue {
             queue: songs.to_queue(),
             shuffled: match self.shuffle.get() {
                 true => Some(vec![]),
                 false => None,
             },
             track: 0,
-        }))
-        .expect(EXP_RX);
-        let _ = player_tx.send(PlayerRequest::TogglePlay(Some(true)));
+        }
+        .send_with(player_tx);
+        PlayerRequest::TogglePlay(Some(true)).send_with(player_tx);
         let ui_tx = ui_tx();
-        (ui_tx.send_blocking(UpdateUI::OpenSheet(false))).expect(EXP_RX);
-        ui_tx.send_blocking(UpdateUI::FocusPlaying).expect(EXP_RX);
+        UpdateUI::OpenSheet(false).send_with(ui_tx);
+        UpdateUI::FocusPlaying.send_with(ui_tx);
     }
 
     pub fn update_tag_filter_list(&self) {
@@ -184,6 +178,13 @@ impl SongsPage {
 
         let mut song_filters = self.song_filters.borrow_mut();
         let mut new_tags = Vec::with_capacity(song_filters.tags.len());
+        let mark_filters_changed = |page: ObjectImplRef<SongsPage>| {
+            glib::idle_add_local_once(move || {
+                page.remember_scroll_pos();
+                page.filter.borrow().changed(gtk::FilterChange::Different);
+                page.restore_scroll_pos();
+            });
+        };
 
         let global_tags = tag_list::read_global_tags();
         if global_tags.tags().is_empty() {
@@ -218,14 +219,30 @@ impl SongsPage {
                         true => page.song_filters.borrow_mut().tags.add(tag.clone()),
                         false => page.song_filters.borrow_mut().tags.remove(&tag),
                     }
-
-                    glib::idle_add_local_once(move || {
-                        page.remember_scroll_pos();
-                        page.filter.borrow().changed(gtk::FilterChange::Different);
-                        page.restore_scroll_pos();
-                    });
+                    mark_filters_changed(page);
                 }
             ));
+
+            let toggle_all = gtk::GestureLongPress::new();
+            toggle_all.connect_pressed(glib::clone!(
+                #[weak(rename_to = songs_page)]
+                self,
+                #[weak]
+                toggle_button,
+                move |_, _, _| {
+                    *songs_page.song_filters.borrow_mut().tags.get_mut() =
+                        match toggle_button.is_active() {
+                            false => tag_list::read_global_tags()
+                                .tag_names_owned()
+                                .chain(["untagged".to_owned()])
+                                .collect(),
+                            true => vec![],
+                        };
+                    songs_page.update_tag_filter_list();
+                    mark_filters_changed(songs_page);
+                }
+            ));
+            toggle_button.add_controller(toggle_all);
 
             self.filtered_tags.append(&toggle_button);
         }
@@ -271,8 +288,8 @@ impl SongsPage {
                 Err(_) => {
                     #[cfg(feature = "verbose-logs")]
                     eprintln!(
-                        "WARNING: Song info was not loaded; refusing to load on the main thread\n{}",
-                        "If another function call has succeeded afterwards, this warning can be ignored"
+                        "WARNING: Song info was not loaded; refusing to load on the main thread\n\
+                        If another function call has succeeded afterwards, this warning can be ignored"
                     );
                     return;
                 }
@@ -368,8 +385,7 @@ impl SongsPage {
             {
                 let song = item.downcast_ref::<SongObject>().unwrap();
                 let shared_song = song.shared_song();
-                let info = shared_song.info();
-                let info = info.user();
+                let info = shared_song.user();
 
                 song.set_random(fastrand::u64(0..u64::MAX));
                 song.set_played(info.play_count as f64);
@@ -456,17 +472,13 @@ impl SongsPage {
         factory.connect_setup(move |_, list_item| {
             list_item
                 .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem")
+                .unwrap()
                 .set_child(Some(&ItemRow::default()));
         });
         factory.connect_bind(move |_, list_item| {
-            let list_item = list_item
-                .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem");
-            let song_object = list_item
-                .item()
-                .and_downcast::<SongObject>()
-                .expect("Needs to be SongObject");
+            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+            let song_object = list_item.item().and_downcast::<SongObject>().unwrap();
+
             #[cfg(feature = "verbose-warnings")]
             if song_object.artwork().is_some() {
                 eprintln!("⚠ Artwork should not have been loaded before coming into view");
@@ -474,33 +486,23 @@ impl SongsPage {
             }
             song_object.load_artwork();
 
-            let song_row = list_item
-                .child()
-                .and_downcast::<ItemRow>()
-                .expect("Needs to be ItemRow");
-            song_row.prefix_image().set_blank();
+            let song_row = list_item.child().and_downcast::<ItemRow>().unwrap();
             song_row.set_info(&song_object.song(), &song_object.artist());
+            let prefix_image = song_row.prefix_image();
+            prefix_image.set_blank();
             song_row.add_binding(
                 song_object
-                    .bind_property("artwork", &song_row.imp().image.get(), "paintable")
+                    .bind_property("artwork", prefix_image, "paintable")
                     .sync_create()
                     .build(),
             );
         });
         factory.connect_unbind(|_, list_item| {
-            let list_item = list_item
-                .downcast_ref::<gtk::ListItem>()
-                .expect("Needs to be ListItem");
-            let song_object = list_item
-                .item()
-                .and_downcast::<SongObject>()
-                .expect("Needs to be SongObject");
+            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+            let song_object = list_item.item().and_downcast::<SongObject>().unwrap();
             song_object.unload_artwork();
 
-            let song_row = list_item
-                .child()
-                .and_downcast::<ItemRow>()
-                .expect("Needs to be ItemTile");
+            let song_row = list_item.child().and_downcast::<ItemRow>().unwrap();
             song_row.reset_bindings();
         });
 
@@ -530,7 +532,7 @@ impl ObjectImpl for SongsPage {
                 .downcast_ref::<SongObject>()
                 .unwrap()
                 .index();
-            (ui_tx().send_blocking(UpdateUI::SongPageByIndex(index as usize))).expect(EXP_RX);
+            UpdateUI::SongPageByIndex(index as usize).send();
         });
 
         // Restore the previous scroll position if pending, and update sort fields

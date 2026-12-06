@@ -2,8 +2,7 @@ use adw::{prelude::*, subclass::prelude::*};
 use gtk::Orientation;
 use gtk::{gdk, glib};
 
-use crate::excuses::EXP_RX;
-use crate::player::{PlayerRequest, player_tx};
+use crate::player::PlayerRequest;
 use crate::ui::gtk_ext::GtkPictureExt;
 use crate::util::format_duration_ms;
 
@@ -20,8 +19,7 @@ impl MainPlayer {
     /// Initializes the seek bar for the player UI
     ///
     /// # Panics
-    /// Panics at runtime upon interaction with the seek
-    /// bar if the player channel is closed
+    /// Panics in debug mode if `GtkGestureClick` was not found on the seek bar
     #[inline]
     pub fn init_seek(&self) {
         // Locate the `gtk::GestureClick` controller already present on `GtkScale`
@@ -30,9 +28,7 @@ impl MainPlayer {
         let controllers = self.imp().seek_bar.observe_controllers();
         while let Some(controller) = controllers.item(i) {
             if let Some(gesture_click) = controller.downcast_ref::<gtk::GestureClick>() {
-                gesture_click.connect_released(|_, _, _, _| {
-                    player_tx().send(PlayerRequest::SeekDone).expect(EXP_RX);
-                });
+                gesture_click.connect_released(|_, _, _, _| PlayerRequest::SeekDone.send());
                 break;
             }
             i += 1;
@@ -55,21 +51,11 @@ impl MainPlayer {
     }
 
     #[inline]
-    pub fn set_info(
-        &self,
-        song: &str,
-        album: &str,
-        artist: &str,
-        artwork: Option<&gdk::Texture>,
-        song_duration_ms: u64,
-    ) {
+    pub fn set_info(&self, song: &str, album: &str, artist: &str, song_duration_ms: u64) {
         let ui = self.imp();
-
-        ui.album_cover.set_paintable_or_blank(artwork);
         ui.song_title.set_label(song);
         ui.album_title.set_label(album);
         ui.artist_name.set_label(artist);
-
         match song_duration_ms {
             0 => ui.duration.set_label("-:--"),
             _ => ui.duration.set_label(&format_duration_ms(song_duration_ms)),

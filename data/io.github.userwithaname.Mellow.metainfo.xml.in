@@ -22,6 +22,7 @@
       <li>Editable song queue</li>
       <li>Fully-featured local music library</li>
       <li>Library categorization using custom tags</li>
+      <li>Displays both synchronized and unsynchronized lyrics</li>
       <li>Detects moved files, so their library data is preserved</li>
       <li>Gapless playback</li>
       <li>MPRIS integration</li>
@@ -52,6 +53,105 @@
   </requires>
 
   <releases>
+    <release version="0.6.0" date="2026-11-29">
+      <description>
+        <p>Features &amp; improvements:</p>
+        <ul>
+          <li>Added a <em>Library Settings</em> popup window, accessible from <em>Settings</em> through an icon next to <em>Directories</em></li>
+          <li><em>Library Settings</em>: Option to backup the <em>songs</em> file whenever it is written to, so one previous version is always available</li>
+          <li><em>Library Settings</em>: Button to attempt recovery of lost library data if it is still available on disk (for best results, backups should be enabled)</li>
+          <li><em>Library Settings</em>: Buttons for importing and exporting library data to/from a file on disk</li>
+          <li><em>Library Settings</em>: Option to enable or disable thumbnail caching (note that disabling this will lead to higher memory usage, due to a known issue (#25))</li>
+          <li><em>Library Settings</em>: Buttons for clearing the thumbnail cache and reloading library song tags</li>
+          <li>The empty library message has been adjusted to hint at the possibility that the configured directories may be only temporarily unavailable</li>
+          <li>Temporarily missing files now use the low-resolution thumbnail for the artwork if it was already cached on disk</li>
+          <li>Thumbnails shown for the first time now load slightly faster, and are cleanly cancelled during shutdown</li>
+          <li>Improved performance for displaying song info on the main player</li>
+          <li>Better error messages when attempting to load or play a missing file</li>
+          <li>Crash error dialogs now include a clickable link for reporting the issue, which also includes the embedded error message</li>
+          <li>Crash error dialogs have a slightly different appearance and wording</li>
+        </ul>
+        <p>Fixes:</p>
+        <ul>
+          <li>The shuffle icon now appears properly when launching with an empty queue</li>
+          <li>Loading a library data file with invalid values no longer crashes the application</li>
+          <li>Items from temporarily unavailable libraries no longer create thumbnail cache when shown for the first time, which would otherwise cause those thumbnails to always appear blank (if you are affected: open <em>Library Settings</em> from the <em>Settings</em> tab, then press <em>Reset Failed Thumbnails</em>)</li>
+          <li>Fixed an issue where (re/)moving a file from an album where multiple songs have the same disc and track number in their tags could detect it as moved to an incorrect song's file path</li>
+          <li>Fixed an issue which could in some cases prevent consecutive library rebuilds from starting</li>
+          <li>Fixed an issue where closing the program right after starting a library rebuild could (in theory) lose data of unavailable songs</li>
+          <li>Thumbnails that are still in the process of being written to disk are now always written in full</li>
+        </ul>
+        <p>Other:</p>
+        <ul>
+          <li>Library data and queue files are now only written to disk if something has changed</li>
+          <li>Opt-in: Manually creating the <em>queue~</em> and/or <em>shuffled_queue~</em> files in the configuration directory (mind the tilde) will enable backups for queue files as well</li>
+          <li>The note included at the top of the <em>songs</em> file is now shorter and contains more relevant information</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.5.1" date="2026-11-16">
+      <description>
+        <p>Features &amp; improvements:</p>
+        <ul>
+          <li>Slightly brighter drag-&amp;-drop highlight color</li>
+          <li>Disabled logs for player interactions</li>
+          <li>Disabled vague log warning message if unsupported fields are present in the <em>songs</em> file</li>
+          <li>Small under-the-hood improvements</li>
+        </ul>
+        <p>Fixes:</p>
+        <ul>
+          <li>Playing an item from the queue subpage when the view is panned now offsets correctly to keep the new playing item row in view</li>
+          <li>Playing a repeat-mode wrapped item from the queue subpage now keeps the playing item row in view as well</li>
+          <li>Wrapping reorders now behave correctly on short queues (0.5.0 still had issues in some cases)</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.5.0" date="2026-10-16">
+      <description>
+        <p>Features &amp; improvements:</p>
+        <ul>
+          <li>Long-pressing on tag filters now also selects or deselects all other tags</li>
+          <li>The interface for renaming tags now includes a button to confirm the rename without using the keyboard</li>
+          <li>Dragging an item to the very top or bottom of the queue now pans the view to show more items</li>
+          <li>Validating file paths of non-library songs within queue is now much quicker</li>
+          <li>Starting a new queue no longer disables repeat mode</li>
+          <li>If the player is scheduled to close and the overlay is open, an interactive toast notification is now shown before closing</li>
+          <li>The console log now shows timing information, such as how long the application window took to appear</li>
+          <li>The application window now opens slightly faster</li>
+          <li>Various smaller optimizations</li>
+        </ul>
+        <p>Fixes:</p>
+        <ul>
+          <li>Loading a queue with many song files located outside of the configured library directories no longer causes parts of the application to become unresponsive</li>
+          <li>Reordering items across the repeat mode wrapping point on short queues now behaves as expected</li>
+          <li>Detailed artworks are no longer unnecessarily unloaded while panning the queue</li>
+          <li>Fixed an issue preventing component crash handling from working as intended</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.4.5" date="2026-09-18">
+      <description>
+        <p>Features &amp; improvements:</p>
+        <ul>
+          <li>Now supports synchronized lyrics (in LRC format)</li>
+          <li>Lyrics are now loaded from LRC files when available</li>
+          <li>Now loads lyrics from the 'UnsyncedLyrics' tag as well</li>
+          <li>When reordering the queue and dragging items off-screen, the queue now scrolls to move the target item into view</li>
+          <li>Reordering the queue by dragging items can now be cancelled using the escape key</li>
+          <li>Queue selection mode now exits when no more items are selected</li>
+          <li>The 'About' dialog now includes a link to the GitHub repository</li>
+        </ul>
+        <p>Fixes:</p>
+        <ul>
+          <li>File drop overlay no longer appears when dragging text within the application</li>
+          <li>External file drops are now only accepted when no dialog window is open</li>
+          <li>In the event of a crash, unaffected components are now more likely to shutdown cleanly</li>
+          <li>Crash error messages are now shown more reliably, and encourage users to report the issue</li>
+          <li>No longer crashes on launch if the <em>shuffled_queue</em> file is empty or contains no valid entries</li>
+          <li>If a crash was caused by a faulty <em>shuffled_queue</em> file, invalid entries are now removed from it on crash</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.4" date="2026-09-12">
       <description>
         <p>Features &amp; improvements:</p>

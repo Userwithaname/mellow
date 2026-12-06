@@ -1,21 +1,26 @@
 use adw::{prelude::*, subclass::prelude::*};
+use core::cell::RefCell;
+use core::time::Duration;
 use gtk::{gio, glib};
-use std::cell::RefCell;
-use std::panic::{self, PanicHookInfo};
+use std::panic;
 use std::path::PathBuf;
 use std::sync::mpsc;
-use std::time::Duration;
+#[cfg(feature = "event-timers")]
+use std::time::Instant;
 use std::{process, thread};
 
 mod imp;
 
-use crate::excuses::{EXP_INIT, EXP_RX};
-use crate::library::{Library, LibraryConfig, LibraryRequest, library_tx};
+pub mod crash_handling;
+
+use crate::excuses::EXP_INIT;
+use crate::library::{Library, LibraryConfig, LibraryRequest};
 use crate::player::{Player, PlayerRequest, SongQueue};
 use crate::shortcuts::Shortcuts;
-use crate::ui::{UpdateUI, Window, actions::Actions, ui_tx};
-use crate::{about, music_dir, util::deserialize_list};
-use crate::{init_channels, mpris};
+use crate::ui::{Window, actions::Actions, ui_tx};
+use crate::util::sequential_tasks::sequential_tasks;
+use crate::util::{deserialize_list, fs::music_dir};
+use crate::{about, init_channels, mpris};
 
 glib::wrapper! {
     pub struct Application(ObjectSubclass<imp::Application>)
@@ -24,90 +29,96 @@ glib::wrapper! {
 }
 
 impl Application {
-    /// Initializes the player/library threads and the UI, then runs the application
+    /// Starts all components and runs the application
     #[inline]
     pub fn run() -> glib::ExitCode {
+        #[cfg(feature = "event-timers")]
+        let startup = Instant::now();
+
         let app: Self = glib::Object::builder()
-            .property("application-id", about::app_id())
+            .property("application-id", about::APP_ID)
             .property("flags", gio::ApplicationFlags::HANDLES_OPEN)
             .build();
+        glib::set_application_name(about::APP_NAME);
+        glib::set_program_name(Some(about::APP_NAME.to_lowercase()));
 
-        // Only runs once, because `init_channels` returns an error if already initialized
+        // Attempting to run this twice would cause `init_channels` to return an error
         if let Ok((player_rx, library_rx, ui_rx, mpris_rx)) = init_channels() {
-            // Close the app entirely if a component thread panics
-            panic::set_hook(Box::new(|info: &PanicHookInfo| {
-                let location = match info.location() {
-                    Some(location) => format!(
-                        "{}@{}:{}",
-                        location.file(),
-                        location.line(),
-                        location.column()
-                    ),
-                    None => "(unknown)".to_owned(),
-                };
-                let info = format!(
-                    "Thread `{}` panicked at {location}:\n{}",
-                    thread::current().name().unwrap_or_default(),
-                    info.payload_as_str().unwrap_or_default()
-                );
-                eprintln!("{info}\n");
+            // Show an error and close the app entirely if any thread panics
+            panic::set_hook(Box::new(|info| crash_handling::handle_crash(info, ui_tx())));
 
-                // IDEA: Create a crash file on disk and attempt to correct the issue
-                // on next launch (for example, if the `library` thread crashed, it
-                // could perform a lengthy check to ensure the `songs` file is valid)
+            // Starting the component threads as soon as possible for faster launch times;
+            // `args` is moved into the closure for `connect_startup` using `Option::take`
+            let settings = gio::Settings::new(about::APP_ID);
+            let handles = Self::init_components(&settings, player_rx, library_rx);
+            let args = RefCell::new(Some((settings, ui_rx, mpris_rx, handles)));
 
-                if ui_tx().send_blocking(UpdateUI::CrashNotice(info)).is_err() {
-                    process::exit(1);
-                }
-            }));
+            #[cfg(all(feature = "no-meson", feature = "gresources"))]
+            gio::resources_register_include!("mellow.gresource")
+                .expect("Failed to register resources");
 
-            // Starting the components in parallel with GTK (inside `init_components`)
-            // results in faster launch times, but this requires moving them into
-            // `connect_startup` which takes a reusable `Fn` closure. One way of
-            // doing so is using a `RefCell<Option>` and `Option::take`.
-            let settings = app.init_components(player_rx, library_rx);
-            let args = RefCell::new(Some((settings, ui_rx, mpris_rx)));
+            #[cfg(all(not(feature = "no-meson"), feature = "gresources"))]
+            gio::resources_register(
+                &gio::Resource::load(about::resources_file())
+                    .expect("Could not load resources file"),
+            );
+
             app.connect_startup(move |app| {
-                let Some((settings, ui_rx, mpris_rx)) = args.take() else {
+                let Some((settings, ui_rx, mpris_rx, handles)) = args.take() else {
                     return; // This closure should not run multiple times
                 };
-                Self::init_window(app, settings, ui_rx);
-                glib::spawn_future_local(mpris::controller(mpris_rx));
+
+                let window_size = (settings.int("window-width"), settings.int("window-height"));
+                let window = Window::new(app, window_size);
+                glib::spawn_future_local({
+                    let window = window.clone();
+                    async move { window.imp().event_handler(ui_rx).await }
+                });
+
+                window.set_icon_name(Some(about::APP_ID));
+                window.set_title(Some(about::APP_NAME));
+                window.present();
+
+                glib::spawn_future_local({
+                    let app = app.clone();
+                    async move {
+                        // Allowing the window to show up before continuing
+                        glib::timeout_future(Duration::from_millis(5)).await;
+
+                        app.connect_activate(Self::show_window);
+                        app.connect_shutdown(Self::shutdown);
+                        app.setup_shortcuts();
+                        app.setup_actions(&window);
+                        window.load_and_init(settings);
+
+                        let imp = app.imp();
+                        let _ = imp.window.set(window);
+                        imp.component_handles.set(Some(handles));
+
+                        mpris::controller(mpris_rx).await
+                    }
+                });
+
+                #[cfg(feature = "event-timers")]
+                println!("\nWindow appeared {:?} since startup", startup.elapsed());
             });
         }
 
         app.connect_open(Self::open_files);
-
         app.run()
     }
 
-    /// Initializes the application window
+    /// Starts the library and player threads and returns their handles
     #[inline]
-    fn init_window(&self, settings: gio::Settings, ui_rx: async_channel::Receiver<UpdateUI>) {
-        self.create_window(settings, ui_rx);
-
-        self.setup_actions();
-        self.setup_shortcuts();
-
-        self.connect_activate(Self::show_window);
-        self.connect_shutdown(Self::shutdown);
-    }
-
-    /// Starts the player and library threads, calls `gtk::init`,
-    /// registers resources, and returns the application settings
-    #[inline]
+    #[must_use]
     fn init_components(
-        &self,
+        settings: &gio::Settings,
         player_rx: mpsc::Receiver<PlayerRequest>,
         library_rx: mpsc::Receiver<LibraryRequest>,
-    ) -> gio::Settings {
-        let settings = gio::Settings::new(about::app_id());
+    ) -> [thread::JoinHandle<()>; 2] {
         let startup_queue = settings.enum_("startup-queue");
         let directories = settings.string("directories");
-
-        let imp = self.imp();
-
-        imp.library_handle.set(Some(
+        [
             thread::Builder::new()
                 .name("library".to_owned())
                 .spawn(move || {
@@ -123,45 +134,26 @@ impl Application {
                     println!("Library initialized");
 
                     SongQueue::init_queue(&library, startup_queue.into()).unwrap();
-                    #[cfg(feature = "verbose-logs")]
-                    println!("Queue was sent to the player");
-
-                    library.build_global_tag_list();
 
                     // `STATE` does not need to be set here,
                     // because it defaults to `STATE_BUSY`
                     library.discover_files();
-                    #[cfg(feature = "verbose-logs")]
-                    println!("Files were checked");
 
                     library.request_handler().unwrap();
                 })
                 .unwrap(),
-        ));
-
-        imp.player_handle.set(Some(
             thread::Builder::new()
                 .name("player".to_owned())
                 .spawn(move || Player::init(player_rx).controller().unwrap())
                 .unwrap(),
-        ));
+        ]
+    }
 
-        let _ = gtk::init();
-
-        // NOTE: Uncomment the lines below to enable GResources
-
-        // #[cfg(feature = "no-meson")]
-        // gio::resources_register_include!("mellow.gresource").expect("Failed to register resources");
-
-        // #[cfg(not(feature = "no-meson"))]
-        // gio::resources_register(
-        //     &gio::Resource::load(about::resources_file()).expect("Could not load resources file"),
-        // );
-
-        glib::set_application_name(about::app_name());
-        glib::set_program_name(Some(about::app_name().to_lowercase()));
-
-        settings
+    /// Handles opening files from disk
+    #[inline]
+    fn open_files(&self, files: &[gio::File], _: &str) {
+        let files = files.iter().map(|file| file.path().unwrap()).collect();
+        LibraryRequest::QueueFromPaths(files).send();
     }
 
     /// Returns the window associated with the `Application`
@@ -174,34 +166,6 @@ impl Application {
         self.imp().window.get().expect(EXP_INIT)
     }
 
-    /// Creates a new `Window` and presents it
-    #[inline]
-    fn create_window(&self, settings: gio::Settings, ui_rx: async_channel::Receiver<UpdateUI>) {
-        let window = Window::new(self, settings);
-        #[cfg(feature = "verbose-logs")]
-        println!("Window created");
-
-        glib::spawn_future_local({
-            let window = window.clone();
-            async move { window.imp().event_handler(ui_rx).await }
-        });
-
-        window.set_icon_name(Some(about::app_id()));
-        window.set_title(Some(about::app_name()));
-        window.present();
-        #[cfg(feature = "verbose-logs")]
-        println!("Window presented");
-
-        let _ = self.imp().window.set(window);
-    }
-
-    /// Handles opening files from disk
-    #[inline]
-    fn open_files(&self, files: &[gio::File], _: &str) {
-        let files = files.iter().map(|file| file.path().unwrap()).collect();
-        (library_tx().send(LibraryRequest::QueueFromPaths(files))).expect(EXP_RX);
-    }
-
     /// Shows the window if it is hidden
     #[inline]
     pub fn show_window(&self) {
@@ -209,21 +173,24 @@ impl Application {
         self.window().present();
     }
 
-    /// Cleanly shuts down the application by saving the settings and state,
-    /// and blocks until all other components stop running as well
+    /// Requests all components to shutdown and blocks until they finish running
+    ///
+    /// # Panics
+    /// - Component thread panics will propagate at the end of the function
+    /// - Process exits with error code 1 if shutdown takes longer than 5 seconds
     fn shutdown(&self) {
+        sequential_tasks().stop_and_close_queue();
         let imp = self.imp();
         imp.window.get().unwrap().save_and_uninit().unwrap();
 
         // Wait until all components stop cleanly or the `timeout` is reached
         let timeout = Duration::from_secs(5);
         let (notify_done, rx) = mpsc::channel::<()>();
-        let library_handle = imp.library_handle.take().unwrap();
-        let player_handle = imp.player_handle.take().unwrap();
+        let component_handles = imp.component_handles.take().unwrap();
         let await_components = thread::spawn(move || {
-            library_handle.join().unwrap();
-            player_handle.join().unwrap();
+            let results = component_handles.map(thread::JoinHandle::join);
             let _ = notify_done.send(());
+            let _ = results.map(Result::unwrap); // Panic if any component has crashed
         });
         if rx.recv_timeout(timeout).is_err() {
             eprintln!("Exiting - component timeout was reached");

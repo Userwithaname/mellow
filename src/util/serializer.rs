@@ -1,8 +1,8 @@
 use std::ops::Deref;
 
-/// Serializes the given value/field pairs into a `String`,
-/// which can be used with `deserialize!()` to retreive the
-/// values afterwards
+/// Returns the given value/field pairs as serialized data
+///
+/// Use `deserialize!` to convert back into usable values
 ///
 /// # Example
 /// ```rust
@@ -41,13 +41,16 @@ macro_rules! serialize {
 }
 pub use serialize;
 
-/// Combines `list` elements into a single `String` separated by commas,
-/// which can be used with `deserialize_list` and the `serialize!()` macro
+/// Returns the `list` as a single `String`, with the elements separated by commas.
+/// Any commas contained within the list elements will be unescaped using a backslash.
 ///
-/// Warning: Unescaped backslash before an unescaped comma is currently not
-/// handled in `deserialize_list`, and will result in duplicate backslashes
+/// Use `deserialize_list` to convert the returned `String` back into a `Vec<String>`
 ///
-/// # Example
+/// # Limitations
+/// Unescaped backslashes before an unescaped comma are currently not handled by
+/// `deserialize_list`, so deserialized items will contain duplicate backslashes
+///
+/// # Examples
 /// ```rust
 /// # use mellow::util::serialize_list;
 /// #
@@ -113,7 +116,8 @@ pub fn serialize_list<S: Deref<Target = str>>(list: &[S]) -> String {
 /// The following types are supported:
 /// - `str` for assigning string slices
 /// - `String` for assigning owned strings
-/// - `?` for types implementing the `FromStr` trait
+/// - `?` for types implementing the `FromStr` and `Default` traits
+///   (builds the value using `.parse().unwrap_or_default()`)
 /// - All types (except `str`) can be wrapped in square brackets
 ///   (`[…]`) to parse them as lists (such as `Vec`s)
 /// - A special case exists for `[?String]`, which is the same as
@@ -121,9 +125,6 @@ pub fn serialize_list<S: Deref<Target = str>>(list: &[S]) -> String {
 ///
 /// Deserializing lists requires `deserialize_list` to be available
 /// in scope where this macro is invoked
-///
-/// # Panics
-/// Panics when parsing invalid data for types `?` and `[?]`
 ///
 /// # Example
 /// ```rust
@@ -172,16 +173,19 @@ macro_rules! deserialize {
                 $($field => {
                     $target = deserialize!(@to_value $type, value, field);
                 },)+
-                _ => eprintln!("Unknown field: `{field}`"),
+                _ => {
+                    #[cfg(any(feature = "verbose-warnings", feature = "verbose-logs"))]
+                    eprintln!("Warning: Field `{field}` was not handled by the `deserialize` macro invocation")
+                },
             }
         }
     };
 
     (@to_value ?, $value:expr, $field:expr) => {
-        $value.parse().map_err(|e| format!("{} {e}", $field)).unwrap()
+        $value.parse().unwrap_or_default()
     };
     (@to_value [?], $value:expr, $field:expr) => {
-        $value.split(',').into_iter().map(|value| value.trim().parse().unwrap()).collect()
+        $value.split(',').into_iter().map(|value| value.trim().parse().unwrap_or_default()).collect()
     };
     (@to_value str, $value:expr, $field:expr) => {
         $value
@@ -221,15 +225,16 @@ pub use deserialize;
 /// );
 /// ```
 ///
+/// # Limitations
 /// Unescaped backslashes before an unescaped comma in the input will currently
 /// not remove the excess backslashes:
 /// ```rust
 /// # use mellow::util::deserialize_list;
 /// #
 /// let list = deserialize_list(r"one\, two\\, three\\\, four\\\\, test");
-/// // Expected:
-/// assert_ne!(*list, [r"one, two\,", r"three\, four\\", "test"]);
-/// // Actual (notice how "three" has twice as many backslashes than expected):
+///
+/// // BUG: Notice how "three" has twice as many backslashes than it should:
+/// // (should be:    [r"one, two\", r"three\, four\\", "test"])
 /// assert_eq!(*list, [r"one, two\", r"three\\, four\\", "test"]);
 /// ```
 #[inline]

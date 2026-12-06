@@ -5,10 +5,9 @@ use gtk::{gio, glib};
 use mpris_server::{self, LoopStatus, Metadata, PlaybackStatus, zbus};
 use std::sync::OnceLock;
 
-use crate::about::app_id;
-use crate::excuses::EXP_RX;
-use crate::player::{PlayerRequest, QueueItem, player_tx};
-use crate::ui::{UpdateUI, ui_tx};
+use crate::about;
+use crate::player::{PlayerRequest, QueueItem};
+use crate::ui::UpdateUI;
 
 static MPRIS_TX: OnceLock<async_channel::Sender<UpdateMPRIS>> = OnceLock::new();
 /// Returns the channel sender for sending requests to the MPRIS interface using `UpdateMPRIS`
@@ -43,12 +42,9 @@ pub enum UpdateMPRIS {
 /// # Errors
 /// Propagates any errors from the `mpris-server` crate
 /// during initialization and when updating the metadata
-///
-/// # Panics
-/// May panic if the player or UI channel is closed
 pub async fn controller(rx: async_channel::Receiver<UpdateMPRIS>) -> zbus::Result<()> {
-    let mpris_player = mpris_server::Player::builder(app_id())
-        .identity("Mellow")
+    let mpris_player = mpris_server::Player::builder(about::APP_ID)
+        .identity(about::APP_NAME)
         .can_play(true)
         .can_pause(true)
         .can_go_previous(true)
@@ -58,35 +54,27 @@ pub async fn controller(rx: async_channel::Receiver<UpdateMPRIS>) -> zbus::Resul
         .build()
         .await?;
 
-    mpris_player.connect_play_pause(|_| {
-        player_tx()
-            .send(PlayerRequest::TogglePlay(None))
-            .expect(EXP_RX);
-    });
-    mpris_player.connect_previous(|_| player_tx().send(PlayerRequest::SkipPrevious).expect(EXP_RX));
-    mpris_player.connect_next(|_| player_tx().send(PlayerRequest::SkipNext).expect(EXP_RX));
-    mpris_player.connect_quit(|_| {
-        (ui_tx().send_blocking(UpdateUI::RunAction("app.quit"))).expect(EXP_RX);
-    });
-    mpris_player.connect_raise(|_| {
-        (ui_tx().send_blocking(UpdateUI::RunAction("app.show_window"))).expect(EXP_RX);
-    });
+    mpris_player.connect_play_pause(|_| PlayerRequest::TogglePlay(None).send());
+    mpris_player.connect_previous(|_| PlayerRequest::SkipPrevious.send());
+    mpris_player.connect_next(|_| PlayerRequest::SkipNext.send());
+    mpris_player.connect_quit(|_| UpdateUI::RunAction("app.quit").send());
+    mpris_player.connect_raise(|_| UpdateUI::RunAction("app.show_window").send());
 
     glib::spawn_future_local(mpris_player.run());
 
     loop {
+        #[allow(clippy::missing_panics_doc, reason = "MPRIS_TX keeps the channel open")]
         match rx.recv().await.unwrap() {
             UpdateMPRIS::SongInfo(QueueItem::Song(song)) => {
-                let mut info = song.info();
-                let mut metadata = info.load_basic_and(|basic_info| {
+                let mut metadata = song.load_basic_and(|basic_info| {
                     Metadata::builder()
                         .title(&basic_info.title)
                         .album(&basic_info.album)
                         .artist([&basic_info.artist])
                         .build()
                 });
-                metadata.set_art_url(match info.inspect_thumbnail().is_some() {
-                    true => Some(gio::File::for_path(info.thumbnail_file_path()).uri()),
+                metadata.set_art_url(match song.inspect_thumbnail().is_some() {
+                    true => Some(gio::File::for_path(song.thumbnail_file_path()).uri()),
                     false => None,
                 });
                 mpris_player.set_metadata(metadata).await?;

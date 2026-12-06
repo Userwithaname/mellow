@@ -1,22 +1,22 @@
 use adw::subclass::prelude::*;
+use core::hint::cold_path;
 use core::sync::atomic::{AtomicBool, Ordering};
 use glib::Object;
 use gtk::{gdk, glib};
 use std::sync::Arc;
 
+use crate::library::song::SharedSongExt;
 use crate::library::unload_unused::UsedBy;
 use crate::library::{Library, library_tx};
 use crate::player::QueueItem;
-use crate::ui::{UpdateUI, ui_tx};
+use crate::ui::UpdateUI;
 use crate::util::format_duration_ms;
 
 mod imp;
 
 glib::wrapper! {
-    /// # Safety
-    /// Either construct using `QueueItemObject::new()`, or ensure
-    /// that `….imp().queue_item` is initialized if constructing
-    /// manually. Failing to do so will lead to undefined behavior.
+    /// # Safety invariants
+    /// `queue_item` on `imp::QueueItemObject` must be assigned (construct using `QueueItemObject::new()`)
     pub struct QueueItemObject(ObjectSubclass<imp::QueueItemObject>);
 }
 
@@ -28,28 +28,38 @@ impl QueueItemObject {
             .property("index", index)
             .property("playing", playing)
             .build();
-
-        match &item {
-            QueueItem::Song(song) => {
-                let mut info = song.info();
-                info.load_basic_and(|song_info| {
-                    queue_object.set_title(song_info.title.clone());
-                    queue_object.set_subtitle(song_info.artist.clone());
-                    queue_object.set_suffix(format_duration_ms(song_info.duration_ms));
-                });
-                if let Ok(thumbnail) = info.try_inspect_thumbnail()
-                    && let Some(thumbnail) = thumbnail.as_ref()
-                {
-                    queue_object.set_artwork(thumbnail);
-                }
-            }
-            QueueItem::Stopper(stopper) => {
-                queue_object.set_title(stopper.display_name());
-            }
-        }
-
+        queue_object.assign_info(&item);
         let _ = queue_object.imp().queue_item.set(item);
         queue_object
+    }
+
+    #[inline]
+    pub fn assign_info(&self, item: &QueueItem) {
+        match &item {
+            QueueItem::Song(song) => {
+                if let Ok(Some(song_info)) = song.try_inspect_basic().as_deref() {
+                    self.set_title(&*song_info.title);
+                    self.set_subtitle(&*song_info.artist);
+                    self.set_suffix(format_duration_ms(song_info.duration_ms));
+                } else {
+                    cold_path(); // Lazy-loading should not happen in most cases
+                    let item = item.clone();
+                    let song = Arc::clone(song);
+                    let index = self.index() as usize;
+                    Library::run_task(library_tx(), move || {
+                        song.load_basic_and(move |_| {
+                            UpdateUI::QueueInfoLoaded { index, item }.send();
+                        });
+                    });
+                }
+                if let Ok(thumbnail) = song.try_inspect_thumbnail()
+                    && let Some(thumbnail) = thumbnail.as_ref()
+                {
+                    self.set_artwork(thumbnail);
+                }
+            }
+            QueueItem::Stopper(stopper) => self.set_title(stopper.display_name()),
+        }
     }
 
     /// Loads the artwork thumbnail in a background thread
@@ -63,8 +73,8 @@ impl QueueItemObject {
             if is_visible.load(Ordering::Acquire)
                 && let QueueItem::Song(song) = item
             {
-                drop(song.info().load_thumbnail(UsedBy::SongQueue));
-                let _ = ui_tx().send_blocking(UpdateUI::QueueSongLoaded { index, song });
+                drop(song.load_thumbnail(UsedBy::SongQueue, false));
+                UpdateUI::QueueArtworkLoaded { index, song }.send();
             }
         });
     }
