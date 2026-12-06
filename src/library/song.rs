@@ -668,13 +668,9 @@ impl Song {
             artwork: {
                 let artwork_from_file =
                     visit_dir(Path::new(path.rsplit_once('/').unwrap().0), &mut |file| {
-                        if let Some(file) = file.to_str()
-                            && (file.rsplit_once('/'))
-                                .is_some_and(|(_, filename)| filename.starts_with("cover."))
-                            && let Ok(mut thumbnail_file) = fs::File::open(file)
-                        {
+                        if file.to_str()?.rsplit_once('/')?.1.starts_with("cover.") {
                             let mut buffer = Vec::new();
-                            thumbnail_file.read_to_end(&mut buffer).unwrap();
+                            fs::File::open(file).ok()?.read_to_end(&mut buffer).ok()?;
                             return gdk::Texture::from_bytes(&glib::Bytes::from(&*buffer)).ok();
                         }
                         None
