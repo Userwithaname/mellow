@@ -657,6 +657,10 @@ impl Library {
                 return;
             }
 
+            // FIX: Invalidate thumbnail if the artwork image is added/removed/modified
+            // (where should the artwork image modification time be stored, and how can this
+            // be done efficiently?)
+
             let known_modification_time = song.known_modification_time();
             if known_modification_time == !0
                 || known_modification_time

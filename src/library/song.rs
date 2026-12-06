@@ -666,37 +666,26 @@ impl Song {
     ) -> Result<DetailedSongInfo, Box<dyn Error>> {
         Ok(DetailedSongInfo {
             artwork: {
-                let mut artwork_from_file: Option<gdk::Texture> = None;
-                let _ = visit_dir(&Path::new(path.rsplit_once('/').unwrap().0), &mut |file| {
-                    if let Some(file) = file.to_str()
-                        && (file.rsplit_once('/'))
-                            .is_some_and(|(_, filename)| filename.starts_with("cover."))
-                        && let Ok(mut thumbnail_file) = fs::File::open(file)
-                    {
-                        let mut buffer = Vec::new();
-                        thumbnail_file.read_to_end(&mut buffer).unwrap();
-                        if let Ok(texture) = gdk::Texture::from_bytes(&glib::Bytes::from(&*buffer))
+                let artwork_from_file =
+                    visit_dir(Path::new(path.rsplit_once('/').unwrap().0), &mut |file| {
+                        if let Some(file) = file.to_str()
+                            && (file.rsplit_once('/'))
+                                .is_some_and(|(_, filename)| filename.starts_with("cover."))
+                            && let Ok(mut thumbnail_file) = fs::File::open(file)
                         {
-                            artwork_from_file = Some(texture);
-                            return true;
+                            let mut buffer = Vec::new();
+                            thumbnail_file.read_to_end(&mut buffer).unwrap();
+                            return gdk::Texture::from_bytes(&glib::Bytes::from(&*buffer)).ok();
                         }
+                        None
+                    })
+                    .unwrap_or_default();
+                match artwork_from_file {
+                    Some(_) => artwork_from_file,
+                    None if let Some(artwork_from_tags) = tag.pictures().first() => {
+                        gdk::Texture::from_bytes(&glib::Bytes::from(artwork_from_tags.data())).ok()
                     }
-                    false
-                });
-                // IDEA: Compare resolutions and average colors of the two artworks to see if
-                // they differ, and pick the best one (for average colors, the logic could be
-                // factored out from the `settings_page`)
-                if let Some(from_file) = artwork_from_file {
-                    // FIX: Artwork image may differ from existing thumbnail cache; the
-                    // modification times check may need to consider the image file as well
-                    Some(from_file)
-                } else if let Some(picture) = tag.pictures().first()
-                    && let Ok(from_tags) =
-                        gdk::Texture::from_bytes(&glib::Bytes::from(picture.data()))
-                {
-                    Some(from_tags)
-                } else {
-                    None
+                    None => None,
                 }
             },
             lyrics: Lyrics::try_parse_synced(

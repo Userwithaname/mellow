@@ -36,8 +36,10 @@ pub fn visit_dirs<F: FnMut(PathBuf)>(dir: PathBuf, f: &mut F) -> io::Result<()> 
     Ok(())
 }
 
-/// Runs a closure for every file found within `dir` (non-recursive),
-/// or stops when the closure returns `true`
+/// Runs a closure for every file found within `dir` (non-recursive)
+/// and returns the first `Some` value returned by the closure, or
+/// `None`
+///
 ///
 /// Adapted from the official Rust documentation:
 /// <https://doc.rust-lang.org/std/fs/fn.read_dir.html#examples>
@@ -45,16 +47,18 @@ pub fn visit_dirs<F: FnMut(PathBuf)>(dir: PathBuf, f: &mut F) -> io::Result<()> 
 /// # Errors
 /// - If `dir` is not a directory
 /// - If a contained file or directory could not be read
-// IDEA: Maybe return a `Result<Option<T>>` from the closure?
 #[inline]
-pub fn visit_dir<F: FnMut(&Path) -> bool>(dir: &Path, f: &mut F) -> io::Result<()> {
+pub fn visit_dir<T, F: FnMut(&Path) -> Option<T>>(dir: &Path, f: &mut F) -> io::Result<Option<T>> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
-        if !path.is_dir() && f(&path) {
-            return Ok(());
+        if !path.is_dir() {
+            let out = f(&path);
+            if out.is_some() {
+                return Ok(out);
+            }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Attempts to write the file to disk, and retries after creating the
