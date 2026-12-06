@@ -666,16 +666,16 @@ impl Song {
     ) -> Result<DetailedSongInfo, Box<dyn Error>> {
         Ok(DetailedSongInfo {
             artwork: {
-                let artwork_from_file =
-                    visit_dir(Path::new(path.rsplit_once('/').unwrap().0), &mut |file| {
-                        if file.to_str()?.rsplit_once('/')?.1.starts_with("cover.") {
-                            let mut buffer = Vec::new();
-                            fs::File::open(file).ok()?.read_to_end(&mut buffer).ok()?;
-                            return gdk::Texture::from_bytes(&glib::Bytes::from(&*buffer)).ok();
-                        }
-                        None
-                    })
-                    .unwrap_or_default();
+                let dir_path = path.rsplit_once('/').unwrap().0;
+                let artwork_from_file = visit_dir(Path::new(&dir_path), &mut |file| {
+                    if file.to_str()?[dir_path.len() + 1..].starts_with("cover.") {
+                        let mut buffer = Vec::new();
+                        fs::File::open(file).ok()?.read_to_end(&mut buffer).ok()?;
+                        return gdk::Texture::from_bytes(&glib::Bytes::from(&*buffer)).ok();
+                    }
+                    None
+                })
+                .unwrap_or_default();
                 match artwork_from_file {
                     Some(_) => artwork_from_file,
                     None if let Some(artwork_from_tags) = tag.pictures().first() => {
