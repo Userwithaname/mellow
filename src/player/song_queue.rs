@@ -293,19 +293,12 @@ impl SongQueue {
     /// Returns the removed `QueueItem`
     pub fn remove(&mut self, index: usize) -> QueueItem {
         let previous = if self.shuffle {
-            let target = self.shuffled[index];
-            for index in self.shuffled.iter_mut().take(index) {
+            let target = self.shuffled.remove(index);
+            for index in &mut self.shuffled {
                 if *index > target {
                     *index -= 1;
                 }
             }
-            for i in index + 1..self.shuffled.len() {
-                self.shuffled[i - 1] = match self.shuffled[i] {
-                    n if n > target => n - 1,
-                    n => n,
-                };
-            }
-            self.shuffled.remove(self.shuffled.len() - 1);
             self.songs.remove(target)
         } else {
             // A new shuffled queue is created when shuffle mode is enabled,
