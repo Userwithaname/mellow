@@ -665,7 +665,7 @@ impl Player {
         }
     }
 
-    /// Inserts a `QueueItem` into the current queue at the specified `index`
+    /// Inserts the `item` into the current queue at the specified `index`
     fn insert_to_queue(&mut self, index: usize, item: QueueItem) {
         if self.next_song_loaded && index == self.queue.index() {
             self.unload_gapless_restore_time();

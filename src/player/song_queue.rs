@@ -1,4 +1,5 @@
 use core::error::Error;
+use core::ops::Index;
 use fastrand;
 use gst::ClockTime;
 use std::fs;
@@ -23,6 +24,15 @@ pub struct SongQueue {
     snapshot: Option<QueueSnapshot>,
 
     last_ui_index: usize,
+}
+
+impl Index<usize> for SongQueue {
+    type Output = QueueItem;
+
+    /// Returns the `QueueItem` at `index` from the current queue (sequential or shuffled)
+    fn index(&self, index: usize) -> &Self::Output {
+        &self.songs[self.to_local_index(index)]
+    }
 }
 
 impl SongQueue {
@@ -76,7 +86,7 @@ impl SongQueue {
     #[inline]
     #[must_use]
     pub fn current(&self) -> &QueueItem {
-        &self.songs[self.current_index()]
+        &self[self.index]
     }
 
     /// Returns a reference to the next item in the queue
@@ -86,7 +96,7 @@ impl SongQueue {
         if self.is_last() {
             return None;
         }
-        Some(self.nth(self.index + 1))
+        Some(&self[self.index + 1])
     }
 
     /// Returns a reference to the previous item in the queue
@@ -96,25 +106,7 @@ impl SongQueue {
         if self.is_first() {
             return None;
         }
-        Some(self.nth(self.index - 1))
-    }
-
-    /// Returns a reference to the `n`th item in the queue,
-    /// respecting the shuffle mode setting
-    ///
-    /// # Panics
-    /// The function panics if `n` is out of bounds
-    #[inline]
-    #[must_use]
-    pub fn nth(&self, n: usize) -> &QueueItem {
-        &self.songs[self.ordered_index(n)]
-    }
-
-    /// Returns the current song index based on the shuffle mode option
-    #[inline]
-    #[must_use]
-    pub fn current_index(&self) -> usize {
-        self.ordered_index(self.index)
+        Some(&self[self.index - 1])
     }
 
     /// Returns the current queue position index
@@ -124,14 +116,21 @@ impl SongQueue {
         self.index
     }
 
-    /// Turns an index from `shuffled` into one which can be used with `songs`.
-    /// If the shuffle mode is off, the input index is returned.
+    /// Returns an index for accessing the current item within `self.songs`
+    #[inline]
+    #[must_use]
+    fn local_index(&self) -> usize {
+        self.to_local_index(self.index)
+    }
+
+    /// Takes an `index` for `self` (which depends on `self.shuffle`) and
+    /// returns an index for the same item within `self.songs`
     ///
     /// # Panics
     /// The function panics if `index` is out of bounds
     #[inline]
     #[must_use]
-    pub fn ordered_index(&self, index: usize) -> usize {
+    fn to_local_index(&self, index: usize) -> usize {
         match self.shuffle {
             true => self.shuffled[index],
             false => index,
@@ -179,15 +178,14 @@ impl SongQueue {
         }
     }
 
-    /// Randomizes the shuffled queue without
-    /// changing the currently playing track
+    /// Randomizes the shuffled queue without changing the playing item
     fn update_shuffled_queue(&mut self) {
         if self.is_empty() {
             self.shuffled = Vec::new();
             return;
         }
         self.shuffled = (0..self.len()).collect();
-        let start = match self.current_index() {
+        let start = match self.local_index() {
             index if self.shuffle => {
                 self.shuffled.swap(0, index);
                 self.index = 0;
@@ -206,12 +204,12 @@ impl SongQueue {
         // Determine ambiguous repeat mode reorder positions
         if self.repeat && (to == 0 || to == self.len() - 1) {
             'disambiguate: {
-                let QueueItem::Song(from_item) = self.nth(from) else {
+                let QueueItem::Song(from_item) = &self[from] else {
                     to = self.len() - 1; // Stoppers should be at the end when ambiguous
                     break 'disambiguate;
                 };
                 let (QueueItem::Song(first_item), QueueItem::Song(last_item)) =
-                    (self.nth(0), self.nth(self.len() - 1))
+                    (&self[0], &self[self.len() - 1])
                 else {
                     #[cfg(feature = "verbose-logs")]
                     println!("One of the candidates is not a song (logic could be improved here)");
@@ -255,7 +253,7 @@ impl SongQueue {
 
     /// Inserts an item into the queue at the specified index
     pub fn insert(&mut self, mut index: usize, item: QueueItem) {
-        if index < self.len() && self.nth(index).is_stopper() {
+        if index < self.len() && self[index].is_stopper() {
             if item.is_stopper() {
                 return; // Disallow inserting duplicate stoppers
             }
@@ -270,7 +268,7 @@ impl SongQueue {
             self.songs.push(item);
             self.shuffled.insert(index, self.len() - 1);
         } else {
-            self.songs.insert(self.ordered_index(index), item);
+            self.songs.insert(self.to_local_index(index), item);
         }
     }
 
@@ -288,9 +286,11 @@ impl SongQueue {
         self.songs[index] = new_item;
     }
 
-    /// Removes a song from the queue at the specified index
-    /// Index depends on shuffle mode (use `ordered_queue()` index)
-    /// Returns the removed `QueueItem`
+    /// Removes the `QueueItem` at `index` from the active queue (with
+    /// respect to the shuffle mode setting) and returns it
+    ///
+    /// Removing an item from the shuffled queue also removes it from the
+    /// regular one
     pub fn remove(&mut self, index: usize) -> QueueItem {
         let previous = if self.shuffle {
             let target = self.shuffled.remove(index);
@@ -375,7 +375,7 @@ impl SongQueue {
     pub fn set_shuffle(&mut self, shuffle: bool) {
         // IDEA: Keep stoppers in the same place in the queue when toggling shuffle
         if !shuffle && !self.is_empty() {
-            self.index = self.current_index();
+            self.index = self.local_index();
         }
         self.shuffle = shuffle;
         self.ui_update_shuffle();
