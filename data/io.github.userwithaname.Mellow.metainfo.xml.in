@@ -53,6 +53,21 @@
   </requires>
 
   <releases>
+    <release version="0.6.1" date="2026-12-07">
+      <description>
+        <p>Features &amp; improvements:</p>
+        <ul>
+          <li>Items in queue now display their song info progressively if it has not been loaded prior</li>
+          <li>Opened files which are outside of the configured directories no longer create thumbnail cache</li>
+        </ul>
+        <p>Fixes:</p>
+        <ul>
+          <li>Fixed backup files not being written despite backups being enabled</li>
+          <li>Importing a library data file now also refreshes the list of user tags</li>
+          <li>Fixed detailed artwork sometimes reloading unnecessarily after loading a non-cached thumbnail for the same item</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.0" date="2026-11-29">
       <description>
         <p>Features &amp; improvements:</p>
