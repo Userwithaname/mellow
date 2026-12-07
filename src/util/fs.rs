@@ -77,7 +77,8 @@ pub fn write_file_with_opt_backup<P: AsRef<Path>, C: AsRef<[u8]>>(
         if *contents.as_ref() == *old_contents {
             return Ok(false);
         }
-        let backup_file = file_path.as_ref().join("~");
+        let mut backup_file = file_path.as_ref().as_os_str().to_owned();
+        backup_file.push("~");
         if fs::exists(&backup_file).unwrap_or_default() {
             let _ = fs::rename(&file_path, backup_file);
         }
