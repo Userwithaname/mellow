@@ -424,7 +424,7 @@ impl SongQueue {
     /// # Panics
     /// The function panics in debug builds if the queue snapshot is not available
     #[inline]
-    pub fn pefrofm_undo(&mut self) {
+    pub fn perform_undo(&mut self) {
         if let Some(snapshot) = self.snapshot.take() {
             snapshot.perform_undo(self);
             self.ui_update_queue();
@@ -780,7 +780,7 @@ impl QueueSnapshot {
                 if self.shuffle && !target.shuffle {
                     items = items.iter().map(|item| self.shuffled[*item]).collect();
                 } else if !self.shuffle && target.shuffle {
-                    // If shuffle has been enabled before the undo, nothing needs to be done
+                    // If shuffle was enabled after the snapshot, nothing needs to be done
                     // because those items will not be in the shuffled queue until toggling
                     // off and on again
                     return;
@@ -788,7 +788,8 @@ impl QueueSnapshot {
                 // Must be ordered from lowest to highest (opposite of `PlayerRequest::RemoveItems`)
                 items.reverse();
                 for item in items {
-                    if item <= target.index {
+                    // FIX: Doesn't correctly restore the playing index after removing the playing item
+                    if !target.is_empty() && item <= target.index {
                         target.index += 1;
                     }
                 }
@@ -798,7 +799,7 @@ impl QueueSnapshot {
                 if self.shuffle && !target.shuffle {
                     items = items.iter().map(|item| self.shuffled[*item]).collect();
                 } else if !self.shuffle && target.shuffle {
-                    // If shuffle has been enabled before the undo, nothing needs to be done
+                    // If shuffle was enabled after the snapshot, nothing needs to be done
                     // because those items will not be in the shuffled queue until toggling
                     // off and on again
                     return;

@@ -492,6 +492,7 @@ impl QueuePage {
 
     #[inline]
     fn toggle_selected_item(&self, item: (u32, QueueItem), object: &QueueItemObject) {
+        // FIX: Crashes with "already borrowed" when selecting same item twice in repeat mode
         let mut selections = self.selections.borrow_mut();
         if selections.is_empty() {
             return;

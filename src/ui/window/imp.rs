@@ -198,6 +198,7 @@ impl Window {
         #[cfg(feature = "verbose-logs")]
         println!("update_song_info()");
 
+        let current_item = self.current_song.replace(QueueItem::clone(item));
         let QueueItem::Song(song) = item else {
             self.settings_page.reset_background_color();
             self.main_player.reset_info();
@@ -224,7 +225,7 @@ impl Window {
             };
 
             // Only update the info if it differs from the item displayed
-            if *item != self.current_song.replace(QueueItem::clone(item)) {
+            if *item != current_item {
                 *song_duration_ms = info.duration_ms;
                 self.main_player.set_info(
                     &info.title,

@@ -302,7 +302,7 @@ impl Player {
                     self.queue.ui_validate_queue_subpage_index();
                     continue;
                 }
-                PlayerRequest::Undo => self.queue.pefrofm_undo() == (),
+                PlayerRequest::Undo => self.queue.perform_undo() == (),
 
                 PlayerRequest::ValidateFilePaths => self.queue.validate_file_paths() == (),
 
@@ -321,8 +321,8 @@ impl Player {
     #[inline]
     fn update(&mut self) {
         if self.queue.is_empty() {
-            #[cfg(feature = "verbose-logs")]
-            println!("The queue is empty - player state update skipped");
+            let _ = self.backend.set_state(State::Null);
+            self.request_state(State::Paused);
             return;
         }
 
@@ -340,7 +340,7 @@ impl Player {
                         self.request_state(State::Paused);
                         self.next_song_loaded = false;
                     } else {
-                        self.next_song_loaded = true;
+                        self.next_song_loaded = !self.backend.property::<bool>("instant-uri");
                     }
                 }
 
@@ -432,6 +432,7 @@ impl Player {
                 self.unload_gapless_restore_time();
                 self.queue.remove(index);
                 self.ui_set_state();
+                return;
             }
             self.backend.set_property("instant-uri", true);
             self.queue.pending_track = true;
