@@ -1,6 +1,6 @@
 <h1>
 <p align="center">
-  <img height=128 src="data/icons/io.github.userwithaname.Mellow.png">
+  <img height=128 src="data/icons/io.github.userwithaname.Mellow.svg">
   <br>Mellow
 </h1>
   <p align="center">

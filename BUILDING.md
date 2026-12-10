@@ -68,7 +68,7 @@ The following files and directories will be created:
         │   └── hicolor
         │       └── scalable
         │           └── apps
-        │               └── io.github.userwithaname.Mellow.png
+        │               └── io.github.userwithaname.Mellow.svg
         └── mellow
             └── resources.gresource
 ```

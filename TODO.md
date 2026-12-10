@@ -132,7 +132,6 @@ Meta:
 
 - [x] Provide MetaInfo: <https://docs.flathub.org/docs/for-app-authors/metainfo-guidelines>
 - [ ] Comply with Flathub quality guidelines: <https://docs.flathub.org/docs/for-app-authors/metainfo-guidelines/quality-guidelines>
-  - TODO: Create a compliant SVG icon: <https://docs.flathub.org/docs/for-app-authors/metainfo-guidelines/quality-guidelines#app-icon>
   - TODO: Use unedited screenshots: <https://docs.flathub.org/docs/for-app-authors/metainfo-guidelines/quality-guidelines#just-the-app-window>
 - [ ] Offline build support: <https://docs.flathub.org/docs/for-app-authors/requirements#no-network-access-during-build>
 > Go through everything again in detail before submitting (<https://docs.flathub.org/docs/category/for-app-authors>)
