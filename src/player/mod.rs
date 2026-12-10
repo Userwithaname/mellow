@@ -340,7 +340,7 @@ impl Player {
                         self.request_state(State::Paused);
                         self.next_song_loaded = false;
                     } else {
-                        self.next_song_loaded = !self.backend.property::<bool>("instant-uri");
+                        self.next_song_loaded = self.can_use_gapless();
                     }
                 }
 
