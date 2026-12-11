@@ -491,28 +491,32 @@ impl QueuePage {
     }
 
     #[inline]
-    fn toggle_selected_item(&self, item: (u32, QueueItem), object: &QueueItemObject) {
-        // FIX: Crashes with "already borrowed" when selecting same item twice in repeat mode
-        let mut selections = self.selections.borrow_mut();
+    fn toggle_selected_item(&self, queue_index: u32, item: QueueItem) {
+        let Ok(mut selections) = self.selections.try_borrow_mut() else {
+            return;
+        };
         if selections.is_empty() {
             return;
         }
-        object.set_selected(
-            match selections.binary_search_by(|existing| item.0.cmp(&existing.0)) {
-                Err(insert_at) => {
-                    selections.insert(insert_at, item);
-                    true
+        let Ok(index) = self.queue_index_to_model(queue_index as usize) else {
+            return;
+        };
+        let select = match selections.binary_search_by(|existing| queue_index.cmp(&existing.0)) {
+            Err(insert_at) => {
+                selections.insert(insert_at, (queue_index, item));
+                true
+            }
+            Ok(remove_at) => {
+                selections.remove(remove_at);
+                if selections.is_empty() {
+                    drop(selections);
+                    self.set_selection_mode(vec![]);
                 }
-                Ok(remove_at) => {
-                    selections.remove(remove_at);
-                    if selections.is_empty() {
-                        drop(selections);
-                        self.set_selection_mode(vec![]);
-                    }
-                    false
-                }
-            },
-        );
+                false
+            }
+        };
+        let objects = self.queue_item_objects.borrow();
+        self.per_wrapped_item(index, objects.len(), |i| objects[i].set_selected(select));
     }
     #[inline]
     pub(super) fn set_selection_mode(&self, selections: Vec<(u32, QueueItem)>) {
@@ -529,8 +533,7 @@ impl QueuePage {
             list_row.open_subpage_icon.set_visible(!selection_mode);
             if !selection_mode {
                 list_row.set_selected(false);
-                (model.item(index as u32).unwrap())
-                    .downcast::<QueueItemObject>()
+                (model.item(index as u32).and_downcast::<QueueItemObject>())
                     .unwrap()
                     .set_selected(false);
             }
@@ -538,47 +541,38 @@ impl QueuePage {
     }
 
     pub fn assign_info(&self, index: usize, item: &QueueItem) {
-        if let Ok(model_index) = self.queue_index_to_model(index)
-            && let queue_item_objects = self.queue_item_objects.borrow()
-            && let Some(queue_item_object) = queue_item_objects.get(model_index)
-        {
-            queue_item_object.assign_info(item);
-
-            // Assign info for repeat mode wrapped item duplicates as well
-            let queue_length = self.queue_length.get();
-            let model_length = queue_item_objects.len();
-            if queue_length < model_length {
-                if let Some(wrapped_back) = model_index.checked_sub(queue_length) {
-                    queue_item_objects[wrapped_back].assign_info(item);
-                }
-                let wrapped_ahead = model_index + queue_length;
-                if wrapped_ahead < model_length {
-                    queue_item_objects[wrapped_ahead].assign_info(item);
-                }
-            }
+        if let Ok(model_index) = self.queue_index_to_model(index) {
+            let objects = self.queue_item_objects.borrow();
+            self.per_wrapped_item(model_index, objects.len(), |index| {
+                objects[index].assign_info(item);
+            });
         }
     }
 
     #[inline]
     pub fn assign_artwork(&self, index: usize, artwork: Option<&gdk::Texture>) {
         if let Ok(model_index) = self.queue_index_to_model(index) {
-            let queue_item_objects = self.queue_item_objects.borrow();
-            queue_item_objects[model_index].set_property("artwork", artwork);
+            let objects = self.queue_item_objects.borrow();
+            self.per_wrapped_item(model_index, objects.len(), |index| {
+                objects[index].set_property("artwork", artwork);
+            });
 
             #[cfg(feature = "verbose-warnings")]
             self.model_index_to_queue_discrepancy_check(model_index, index);
+        }
+    }
 
-            // Assign artworks for repeat mode wrapped item duplicates as well
-            let queue_length = self.queue_length.get();
-            let model_length = queue_item_objects.len();
-            if queue_length < model_length {
-                if let Some(wrapped_back) = model_index.checked_sub(queue_length) {
-                    queue_item_objects[wrapped_back].set_property("artwork", artwork);
-                }
-                let wrapped_ahead = model_index + queue_length;
-                if wrapped_ahead < model_length {
-                    queue_item_objects[wrapped_ahead].set_property("artwork", artwork);
-                }
+    #[inline]
+    fn per_wrapped_item<F: Fn(usize)>(&self, item_index: usize, items_length: usize, f: F) {
+        f(item_index);
+        let queue_length = self.queue_length.get();
+        if queue_length < items_length {
+            if let Some(wrapped_behind) = item_index.checked_sub(queue_length) {
+                f(wrapped_behind);
+            }
+            let wrapped_ahead = item_index + queue_length;
+            if wrapped_ahead < items_length {
+                f(wrapped_ahead);
             }
         }
     }
@@ -649,17 +643,11 @@ impl QueuePage {
             row_imp.open_subpage_icon.set_visible(!selection_mode);
             row_imp.selection_toggle.set_visible(selection_mode);
             row_imp.selection_toggle.connect_toggled(glib::clone!(
-                #[weak(rename_to = queue_page)]
-                queue_page,
                 #[weak]
+                queue_page,
+                #[weak(rename_to = object)]
                 queue_item_object,
-                move |_| queue_page.toggle_selected_item(
-                    (
-                        queue_item_object.index(),
-                        queue_item_object.queue_item().clone(),
-                    ),
-                    &queue_item_object,
-                )
+                move |_| queue_page.toggle_selected_item(queue_index, object.queue_item().clone())
             ));
 
             let queue_index = queue_index as usize;
@@ -988,9 +976,11 @@ impl QueuePage {
             self,
             move |_, x, y| if queue_page.selections.borrow().is_empty() && !Self::should_drag(x) {
                 let object_index = queue_page.list_box.row_at_y(y as i32).unwrap().index();
-                let queue_item_object =
-                    &queue_page.queue_item_objects.borrow()[object_index as usize];
-                queue_item_object.set_selected(true);
+                let objects = queue_page.queue_item_objects.borrow();
+                let queue_item_object = &objects[object_index as usize];
+                queue_page.per_wrapped_item(object_index as usize, objects.len(), |i| {
+                    objects[i].set_selected(true);
+                });
                 queue_page.set_selection_mode(vec![(
                     queue_page.model_index_to_queue(object_index as usize) as u32,
                     QueueItem::clone(queue_item_object.queue_item()),
