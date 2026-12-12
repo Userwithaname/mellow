@@ -775,6 +775,8 @@ impl QueueSnapshot {
     /// as it was at the time that this snapshot was created
     #[inline]
     fn perform_undo(self, target: &mut SongQueue) {
+        target.songs = self.songs;
+
         match self.action {
             UndoAction::Removed(mut items) => {
                 if self.shuffle && !target.shuffle {
@@ -814,7 +816,6 @@ impl QueueSnapshot {
             }
         }
 
-        target.songs = self.songs;
         target.shuffled = self.shuffled;
     }
 }
