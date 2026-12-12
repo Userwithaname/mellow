@@ -53,6 +53,23 @@
   </requires>
 
   <releases>
+    <release version="0.6.2" date="2026-12-12">
+      <description>
+        <p>Fixes:</p>
+        <ul>
+          <li>Removing all items from queue under certain conditions no longer causes a crash</li>
+          <li>Pressing undo after emptying the queue no longer causes a crash</li>
+          <li>Playback is now properly stopped after removing the last item from queue</li>
+          <li>Song info is now shown correctly after removing the last song item from queue and playing the same song again</li>
+          <li>Selecting an item in repeat mode now selects all instances if it is shown multiple times, and selecting both instances no longer causes a crash</li>
+          <li>Removing queue items and enabling shuffle mode before pressing <em>Undo</em> now works as expected</li>
+        </ul>
+        <p>Other:</p>
+        <ul>
+          <li>The application icon has been remade as a vector image, with a slightly different style</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-12-07">
       <description>
         <p>Features &amp; improvements:</p>
