@@ -692,9 +692,11 @@ impl Player {
     /// Sends the current state to the UI receiver
     #[inline]
     fn ui_set_state(&self) {
-        let state = self.backend.state(ClockTime::from_mseconds(150));
         let interactive = !self.queue.is_empty();
-        let playing = state.0.is_ok() && state.1 == State::Playing;
+        let playing = matches!(
+            self.backend.state(ClockTime::from_mseconds(150)),
+            (Ok(_), State::Playing, _)
+        );
         #[cfg(feature = "verbose-logs")]
         println!("ui_set_state(playing: {playing}, interactive: {interactive})");
         UpdateUI::PlayerState {
