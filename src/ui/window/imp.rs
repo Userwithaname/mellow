@@ -236,13 +236,11 @@ impl Window {
                         None => self.settings_page.reset_background_color(),
                     }
 
-                    let mut mpris_metadata = song.load_basic_and(|basic_info| {
-                        mpris_server::Metadata::builder()
-                            .title(&basic_info.title)
-                            .album(&basic_info.album)
-                            .artist([&basic_info.artist])
-                            .build()
-                    });
+                    let mut mpris_metadata = mpris_server::Metadata::builder()
+                        .title(&info.title)
+                        .album(&info.album)
+                        .artist([&info.artist])
+                        .build();
                     mpris_metadata.set_art_url(match thumbnail.is_some() {
                         true => Some(gio::File::for_path(song.thumbnail_file_path()).uri()),
                         false => None,
