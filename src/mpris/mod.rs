@@ -1,12 +1,11 @@
 // IDEA: Could `GIO` be used instead of the `mpris-server` crate?
 
-use gio::prelude::FileExt;
-use gtk::{gio, glib};
+use gtk::glib;
 use mpris_server::{self, LoopStatus, Metadata, PlaybackStatus, zbus};
 use std::sync::OnceLock;
 
 use crate::about;
-use crate::player::{PlayerRequest, QueueItem};
+use crate::player::PlayerRequest;
 use crate::ui::UpdateUI;
 
 static MPRIS_TX: OnceLock<async_channel::Sender<UpdateMPRIS>> = OnceLock::new();
@@ -31,7 +30,7 @@ pub fn init_mpris_tx(
 }
 
 pub enum UpdateMPRIS {
-    SongInfo(QueueItem),
+    SongInfo(Option<Metadata>),
     PlayState(bool),
     Shuffle(bool),
     Repeat(bool),
@@ -65,24 +64,11 @@ pub async fn controller(rx: async_channel::Receiver<UpdateMPRIS>) -> zbus::Resul
     loop {
         #[allow(clippy::missing_panics_doc, reason = "MPRIS_TX keeps the channel open")]
         match rx.recv().await.unwrap() {
-            UpdateMPRIS::SongInfo(QueueItem::Song(song)) => {
-                let mut metadata = song.load_basic_and(|basic_info| {
-                    Metadata::builder()
-                        .title(&basic_info.title)
-                        .album(&basic_info.album)
-                        .artist([&basic_info.artist])
-                        .build()
-                });
-                metadata.set_art_url(match song.inspect_thumbnail().is_some() {
-                    true => Some(gio::File::for_path(song.thumbnail_file_path()).uri()),
-                    false => None,
-                });
+            UpdateMPRIS::SongInfo(Some(metadata)) => {
                 mpris_player.set_metadata(metadata).await?;
                 mpris_player.set_can_play(true).await?;
             }
-            UpdateMPRIS::SongInfo(QueueItem::Stopper(_)) => {
-                mpris_player.set_can_play(false).await?;
-            }
+            UpdateMPRIS::SongInfo(None) => mpris_player.set_can_play(false).await?,
             UpdateMPRIS::PlayState(playing) => {
                 mpris_player
                     .set_playback_status(match playing {

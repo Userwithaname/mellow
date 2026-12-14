@@ -73,7 +73,6 @@ impl ObjectSubclass for MainPlayer {
 impl ObjectImpl for MainPlayer {
     fn constructed(&self) {
         self.album_cover.set_blank();
-        self.obj().set_state(false, false);
     }
 }
 impl WidgetImpl for MainPlayer {}

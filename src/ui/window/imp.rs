@@ -5,9 +5,11 @@ use core::hint::cold_path;
 use core::time::Duration;
 use glib::subclass::InitializingObject;
 use gtk::{CompositeTemplate, gio, glib};
+use mpris_server;
 use std::sync::Arc;
 use std::thread;
 
+use crate::cold_expression;
 use crate::excuses::ACTION_ERR;
 use crate::library::song::SharedSongExt;
 use crate::library::unload_unused::UsedBy;
@@ -27,7 +29,7 @@ use crate::util::Forever;
 pub struct Window {
     #[template_child]
     pub main_player: TemplateChild<MainPlayer>,
-    current_song: Cell<QueueItem>,
+    displayed_item: Cell<QueueItem>,
 
     #[template_child]
     pub drop_overlay: TemplateChild<adw::StatusPage>,
@@ -113,10 +115,7 @@ impl Window {
         let mut song_duration_ms = 0;
         loop {
             match ui_rx.recv().await.unwrap() {
-                UpdateUI::SongInfo { item } => {
-                    self.update_song_info(&item, &mut song_duration_ms);
-                    let _ = mpris_tx().send(UpdateMPRIS::SongInfo(item)).await;
-                }
+                UpdateUI::SongInfo { item } => self.update_song_info(&item, &mut song_duration_ms),
                 UpdateUI::PlayerTime { time } => {
                     self.main_player.set_time(time, song_duration_ms as f64);
                     self.lyrics_page.update_synced_lyrics(time.unwrap_or(0));
@@ -124,11 +123,7 @@ impl Window {
                 UpdateUI::PlayerState {
                     playing,
                     interactive,
-                } => {
-                    self.main_player.set_state(playing, interactive);
-                    let _ = mpris_tx().send(UpdateMPRIS::PlayState(playing)).await;
-                }
-
+                } => self.main_player.set_state(playing, interactive),
                 UpdateUI::SetQueue {
                     queue,
                     playing_index,
@@ -198,53 +193,70 @@ impl Window {
         #[cfg(feature = "verbose-logs")]
         println!("update_song_info()");
 
-        let current_item = self.current_song.replace(QueueItem::clone(item));
-        let QueueItem::Song(song) = item else {
-            self.settings_page.reset_background_color();
-            self.main_player.reset_info();
-            return;
-        };
+        let differs = *item != self.displayed_item.replace(QueueItem::clone(item));
 
-        song.load_basic_and(|info| {
-            let artwork_loaded = match song.try_inspect_detailed().as_deref() {
-                Ok(Some(detailed)) => {
-                    self.lyrics_page.set_content(&info.title, &detailed.lyrics);
-                    self.main_player.set_artwork(detailed.artwork.as_ref());
-                    true
-                }
-                _ => {
-                    // If detailed info is not yet ready, load in the background and retry
-                    let item = QueueItem::clone(item);
-                    Library::run_task(library_tx(), move || {
-                        // SAFETY: Function exits early if `item` is not a `Song`
-                        unsafe { item.as_song_unchecked() }.load_detailed();
-                        UpdateUI::SongInfo { item }.send();
-                    });
-                    false
-                }
-            };
-
-            // Only update the info if it differs from the item displayed
-            if *item != current_item {
-                *song_duration_ms = info.duration_ms;
-                self.main_player.set_info(
-                    &info.title,
-                    &info.album,
-                    &info.artist,
-                    *song_duration_ms,
-                );
-
-                match &**song.load_thumbnail(UsedBy::SongQueue, true) {
-                    Some(thumbnail) => {
-                        self.settings_page.set_background_from_artwork(thumbnail);
-                        if !artwork_loaded {
-                            self.main_player.set_artwork(Some(thumbnail));
-                        }
+        match item {
+            QueueItem::Song(song) => song.load_basic_and(|info| {
+                let artwork_loaded = match song.try_inspect_detailed().as_deref() {
+                    Ok(Some(detailed)) => {
+                        self.lyrics_page.set_content(&info.title, &detailed.lyrics);
+                        self.main_player.set_artwork(detailed.artwork.as_ref());
+                        true
                     }
-                    None => self.settings_page.reset_background_color(),
+                    _ => {
+                        // If detailed info is not yet ready, load in the background and retry
+                        let item = QueueItem::clone(item);
+                        Library::run_task(library_tx(), move || {
+                            // SAFETY: Checked by matching on `QueueItem::Song`
+                            unsafe { item.as_song_unchecked() }.load_detailed();
+                            UpdateUI::SongInfo { item }.send();
+                        });
+                        false
+                    }
+                };
+
+                // Only update the info if it differs from the item displayed
+                if differs {
+                    *song_duration_ms = info.duration_ms;
+                    self.main_player.set_info(
+                        &info.title,
+                        &info.album,
+                        &info.artist,
+                        *song_duration_ms,
+                    );
+
+                    let thumbnail = &**song.load_thumbnail(UsedBy::SongQueue, true);
+                    match thumbnail {
+                        Some(thumbnail) => {
+                            self.settings_page.set_background_from_artwork(thumbnail);
+                            if !artwork_loaded {
+                                self.main_player.set_artwork(Some(thumbnail));
+                            }
+                        }
+                        None => self.settings_page.reset_background_color(),
+                    }
+
+                    let mut mpris_metadata = song.load_basic_and(|basic_info| {
+                        mpris_server::Metadata::builder()
+                            .title(&basic_info.title)
+                            .album(&basic_info.album)
+                            .artist([&basic_info.artist])
+                            .build()
+                    });
+                    mpris_metadata.set_art_url(match thumbnail.is_some() {
+                        true => Some(gio::File::for_path(song.thumbnail_file_path()).uri()),
+                        false => None,
+                    });
+                    let _ = mpris_tx().send_blocking(UpdateMPRIS::SongInfo(Some(mpris_metadata)));
                 }
-            }
-        });
+            }),
+            // Stoppers are used to display blank info (for example, when emptying the entire queue)
+            QueueItem::Stopper(_) => cold_expression! {{
+                self.settings_page.reset_background_color();
+                self.main_player.reset_info();
+                let _ = mpris_tx().send_blocking(UpdateMPRIS::SongInfo(None));
+            }},
+        };
     }
 
     async fn set_song_queue(&self, queue: Box<[QueueItem]>, index: usize) {
