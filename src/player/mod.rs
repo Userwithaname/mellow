@@ -461,10 +461,7 @@ impl Player {
             return self.repeat_song(); // "Repeats" the pre-loaded song, equivalent to skipping
         }
         self.backend.set_property("instant-uri", true);
-        if !self.queue.get_repeat()
-            && self.queue.is_last()
-            && !matches!(self.current_state, State::Null)
-        {
+        if !self.queue.get_repeat() && self.queue.is_last() && self.current_state != State::Null {
             self.request_state(State::Ready);
         } else {
             self.move_next(false);
@@ -513,9 +510,6 @@ impl Player {
 
     /// Seek to a position in the song using a 0 to 1 value
     fn seek_to_position(&self, position: f64) -> Result<(), gst::StateChangeError> {
-        #[allow(clippy::cast_possible_truncation)]
-        #[allow(clippy::cast_precision_loss)]
-        #[allow(clippy::cast_sign_loss)]
         let target_ms = ((self.backend.query_duration::<ClockTime>())
             .unwrap_or_default()
             .mseconds() as f64
@@ -700,7 +694,7 @@ impl Player {
     fn ui_set_state(&self) {
         let state = self.backend.state(ClockTime::from_mseconds(150));
         let interactive = !self.queue.is_empty();
-        let playing = state.0.is_ok() && matches!(state.1, State::Playing);
+        let playing = state.0.is_ok() && state.1 == State::Playing;
         #[cfg(feature = "verbose-logs")]
         println!("ui_set_state(playing: {playing}, interactive: {interactive})");
         UpdateUI::PlayerState {
@@ -751,23 +745,21 @@ impl Player {
                     self.ui_update_song_info();
                     self.next_song_loaded = false;
                 }
+                gst::MessageType::Eos if self.seeking || self.current_state == State::Null => {
+                    println!("EOS ignored");
+                }
+                gst::MessageType::Eos if self.queue.has_next() => {
+                    println!("Moving to next track due to end of stream");
+                    self.request_state(State::Playing);
+                    PlayerRequest::LoadNext.send();
+                }
                 gst::MessageType::Eos => {
-                    if self.seeking || matches!(self.current_state, State::Null) {
-                        println!("EOS ignored");
-                        continue;
-                    }
-                    if self.queue.has_next() {
-                        println!("Moving to next track due to end of stream");
-                        self.request_state(State::Playing);
-                        PlayerRequest::LoadNext.send();
-                    } else {
-                        println!("Stopping player due to end of queue");
-                        self.queue.current().as_song().played();
-                        self.request_state(State::Null);
-                        self.queue.pending_track = true;
-                        self.update();
-                        self.ui_set_state();
-                    }
+                    println!("Stopping player due to end of queue");
+                    self.queue.current().as_song().played();
+                    self.request_state(State::Null);
+                    self.queue.pending_track = true;
+                    self.update();
+                    self.ui_set_state();
                 }
                 gst::MessageType::Warning => cold_expression! {{
                     let warning = format!("{message:?}");

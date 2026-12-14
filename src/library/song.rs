@@ -516,7 +516,6 @@ impl Song {
                 track: tag.track().unwrap_or_default(),
                 disc: tag.disk().unwrap_or(1),
                 year: tag.date().unwrap_or_default().year,
-                #[allow(clippy::cast_possible_truncation)]
                 duration_ms: properties.duration().as_millis() as u64,
             }
         })

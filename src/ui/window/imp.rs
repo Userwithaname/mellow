@@ -110,7 +110,6 @@ impl Window {
         );
     }
 
-    #[allow(clippy::future_not_send)]
     pub async fn event_handler(&self, ui_rx: async_channel::Receiver<UpdateUI>) -> ! {
         let mut song_duration_ms = 0;
         loop {
@@ -254,7 +253,7 @@ impl Window {
                 self.main_player.reset_info();
                 let _ = mpris_tx().send_blocking(UpdateMPRIS::SongInfo(None));
             }},
-        };
+        }
     }
 
     async fn set_song_queue(&self, queue: Box<[QueueItem]>, index: usize) {
