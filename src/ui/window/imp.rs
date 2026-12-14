@@ -15,7 +15,7 @@ use crate::library::song::SharedSongExt;
 use crate::library::unload_unused::UsedBy;
 use crate::library::{Albums, Artists, SharedAlbum, SharedArtist, SharedSong, Songs, ToQueue};
 use crate::library::{Library, library_tx};
-use crate::mpris::{UpdateMPRIS, mpris_tx};
+use crate::mpris::UpdateMPRIS;
 use crate::player::QueueItem;
 use crate::ui::application::crash_handling::show_crash_dialog;
 use crate::ui::{AlbumPage, ArtistPage, SongPage, SubpageType};
@@ -244,14 +244,14 @@ impl Window {
                         true => Some(gio::File::for_path(song.thumbnail_file_path()).uri()),
                         false => None,
                     });
-                    let _ = mpris_tx().send_blocking(UpdateMPRIS::SongInfo(Some(mpris_metadata)));
+                    UpdateMPRIS::SongInfo(Some(mpris_metadata)).send();
                 }
             }),
             // Stoppers are used to display blank info (for example, when emptying the entire queue)
             QueueItem::Stopper(_) => cold_expression! {{
                 self.settings_page.reset_background_color();
                 self.main_player.reset_info();
-                let _ = mpris_tx().send_blocking(UpdateMPRIS::SongInfo(None));
+                UpdateMPRIS::SongInfo(None).send();
             }},
         }
     }

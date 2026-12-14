@@ -2,7 +2,7 @@ use adw::{prelude::*, subclass::prelude::*};
 use gtk::Orientation;
 use gtk::{gdk, glib};
 
-use crate::mpris::{UpdateMPRIS, mpris_tx};
+use crate::mpris::UpdateMPRIS;
 use crate::player::PlayerRequest;
 use crate::ui::gtk_ext::GtkPictureExt;
 use crate::util::format_duration_ms;
@@ -49,7 +49,7 @@ impl MainPlayer {
             false => "media-playback-start-symbolic",
         });
         ui.media_controls.set_sensitive(interactive);
-        let _ = mpris_tx().send_blocking(UpdateMPRIS::PlayState(playing));
+        UpdateMPRIS::PlayState(playing).send();
     }
 
     #[inline]
@@ -87,7 +87,6 @@ impl MainPlayer {
             ui.seek_bar.set_child_visible(true);
             if duration_ms > 0.0 {
                 ui.seek_bar.set_sensitive(true);
-                #[allow(clippy::cast_precision_loss)]
                 ui.seek_bar.set_value(time_ms as f64 / duration_ms);
             } else {
                 ui.seek_bar.set_sensitive(false);

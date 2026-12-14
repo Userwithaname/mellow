@@ -29,11 +29,22 @@ pub fn init_mpris_tx(
     MPRIS_TX.set(mpris_tx)
 }
 
+#[must_use = "Use `.send` to send through the channel"]
 pub enum UpdateMPRIS {
     SongInfo(Option<Metadata>),
     PlayState(bool),
     Shuffle(bool),
     Repeat(bool),
+}
+impl UpdateMPRIS {
+    /// Sends the `UpdateMPRIS` request through the UI channel
+    ///
+    /// # Safety
+    /// Do not call before `init_channels()` (same as `mpris_tx()`)
+    #[inline]
+    pub fn send(self) {
+        let _ = mpris_tx().send_blocking(self);
+    }
 }
 
 /// Creates the MPRIS interface and updates it
