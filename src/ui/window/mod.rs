@@ -6,6 +6,7 @@ use glib::Object;
 use gtk::{Orientation, gdk, gio, glib};
 use std::time::Instant;
 
+use crate::about;
 use crate::excuses::EXP_INIT;
 use crate::library::{LibraryRequest, library_tx, song};
 use crate::player::PlayerRequest;
@@ -28,10 +29,15 @@ impl Window {
     /// Call `load_and_init` to complete initialization
     #[inline]
     #[must_use]
-    pub fn new(app: &Application, size: (i32, i32)) -> Self {
-        let window: Self = Object::builder().property("application", app).build();
+    pub fn new(app: &Application, width: i32, height: i32) -> Self {
+        let window: Self = Object::builder()
+            .property("application", app)
+            .property("default-width", width)
+            .property("default-height", height)
+            .property("title", about::APP_NAME)
+            .property("icon-name", about::APP_ID)
+            .build();
         window.imp().init_settings_page(app.style_manager());
-        window.set_default_size(size.0, size.1);
         window
     }
 

@@ -1,5 +1,6 @@
 use adw::{prelude::*, subclass::prelude::*};
 use core::cell::RefCell;
+use core::hint::cold_path;
 use core::time::Duration;
 use gtk::{gio, glib};
 use std::panic;
@@ -65,19 +66,20 @@ impl Application {
 
             app.connect_startup(move |app| {
                 let Some((settings, ui_rx, mpris_rx, handles)) = args.take() else {
-                    return; // This closure should not run multiple times
+                    return cold_path(); // This closure should not run multiple times
                 };
 
-                let window_size = (settings.int("window-width"), settings.int("window-height"));
-                let window = Window::new(app, window_size);
+                let window = Window::new(
+                    app,
+                    settings.int("window-width"),
+                    settings.int("window-height"),
+                );
+                window.present();
+
                 glib::spawn_future_local({
                     let window = window.clone();
                     async move { window.imp().event_handler(ui_rx).await }
                 });
-
-                window.set_icon_name(Some(about::APP_ID));
-                window.set_title(Some(about::APP_NAME));
-                window.present();
 
                 glib::spawn_future_local({
                     let app = app.clone();
@@ -102,6 +104,8 @@ impl Application {
                 #[cfg(feature = "event-timers")]
                 println!("\nWindow appeared {:?} since startup", startup.elapsed());
             });
+        } else {
+            cold_path(); // Shouldn't be reachable
         }
 
         app.connect_open(Self::open_files);

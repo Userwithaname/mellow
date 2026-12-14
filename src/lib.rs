@@ -34,13 +34,15 @@ pub struct AlreadyInitializedError;
 #[must_use = "Channel receivers should be passed to their respective components' `init` functions"]
 pub fn init_channels() -> Result<ChannelReceivers, AlreadyInitializedError> {
     let (player_tx, player_rx) = mpsc::channel::<PlayerRequest>();
-    let (library_tx, library_rx) = mpsc::channel::<LibraryRequest>();
-    let (ui_tx, ui_rx) = async_channel::unbounded::<UpdateUI>();
-    let (mpris_tx, mpris_rx) = async_channel::unbounded::<UpdateMPRIS>();
-
     init_player_tx(player_tx).map_err(|_| AlreadyInitializedError)?;
+
+    let (library_tx, library_rx) = mpsc::channel::<LibraryRequest>();
     let _ = init_library_tx(library_tx);
+
+    let (ui_tx, ui_rx) = async_channel::unbounded::<UpdateUI>();
     let _ = init_ui_tx(ui_tx);
+
+    let (mpris_tx, mpris_rx) = async_channel::unbounded::<UpdateMPRIS>();
     let _ = init_mpris_tx(mpris_tx);
 
     Ok((player_rx, library_rx, ui_rx, mpris_rx))
