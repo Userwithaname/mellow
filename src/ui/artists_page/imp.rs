@@ -1,6 +1,7 @@
 use adw::{prelude::*, subclass::prelude::*};
 use core::cell::{Cell, Ref, RefCell};
 use core::cmp;
+use core::hint::cold_path;
 use fastrand;
 use glib::subclass::ObjectImplRef;
 use gtk::CompositeTemplate;
@@ -449,6 +450,7 @@ impl ArtistsPage {
         }
     }
 
+    #[inline(never)]
     fn setup_factory(&self) {
         let factory = gtk::SignalListItemFactory::new();
         factory.connect_setup(move |_, list_item| {
@@ -482,6 +484,33 @@ impl ArtistsPage {
         });
 
         self.artists_grid.set_factory(Some(&factory));
+        self.artists_grid.connect_activate(|grid, index| {
+            let artist = Arc::clone(
+                (grid.model().unwrap().item(index))
+                    .and_downcast::<ArtistObject>()
+                    .unwrap()
+                    .shared_artist(),
+            );
+            UpdateUI::ArtistPage(artist).send();
+        });
+
+        self.filter_mode.connect_active_notify(glib::clone!(
+            #[weak(rename_to = artists_page)]
+            self,
+            move |_| artists_page.handle_filters_changed()
+        ));
+
+        self.tag_filter_mode.connect_active_notify(glib::clone!(
+            #[weak(rename_to = artists_page)]
+            self,
+            move |_| artists_page.handle_filters_changed()
+        ));
+
+        self.filtered_tags.connect_map(glib::clone!(
+            #[weak(rename_to = artists_page)]
+            self,
+            move |_| artists_page.update_tag_filter_list()
+        ));
     }
 }
 
@@ -502,51 +531,28 @@ impl ObjectSubclass for ArtistsPage {
 }
 impl ObjectImpl for ArtistsPage {
     fn constructed(&self) {
-        self.artists_grid.connect_activate(|grid, index| {
-            let artist = Arc::clone(
-                (grid.model().unwrap().item(index).unwrap())
-                    .downcast_ref::<ArtistObject>()
-                    .unwrap()
-                    .shared_artist(),
-            );
-            UpdateUI::ArtistPage(artist).send();
-        });
-
-        // Restore the previous scroll position if pending, and update sort fields
-        // Setting the scroll position must be done when mapped; if it wasn't
-        // set in `load_artists`, it is restored in `connect_map` instead.
         self.artists_grid.connect_map(glib::clone!(
             #[weak(rename_to = artists_page)]
             self,
             move |_| {
                 if artists_page.artists_grid.factory().is_none() {
-                    artists_page.setup_factory();
+                    artists_page.setup_factory(); // Lazy init
                 } else {
+                    // Setting the scroll position must be done when mapped; if it
+                    // wasn't during `load_artists`, it is restored here instead
                     artists_page.restore_scroll_pos();
                 }
                 glib::spawn_future_local(async move {
+                    let Some(ref list_model) = artists_page.artists_grid.model() else {
+                        return cold_path();
+                    };
                     artists_page
-                        .update_sort_fields(
-                            &artists_page.artists_grid.model().expect(EXP_INIT),
-                            artists_page.contents_id.get(),
-                        )
+                        .update_sort_fields(list_model, artists_page.contents_id.get())
                         .await;
                     artists_page.update_tag_filter_list();
                     artists_page.handle_filters_changed();
                 });
             }
-        ));
-
-        self.filter_mode.connect_active_notify(glib::clone!(
-            #[weak(rename_to = artists_page)]
-            self,
-            move |_| artists_page.handle_filters_changed()
-        ));
-
-        self.tag_filter_mode.connect_active_notify(glib::clone!(
-            #[weak(rename_to = artists_page)]
-            self,
-            move |_| artists_page.handle_filters_changed()
         ));
     }
 }
