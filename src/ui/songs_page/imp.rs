@@ -74,6 +74,7 @@ pub struct SongsPage {
 
     shuffle: Cell<bool>,
     pending_scroll_pos: Cell<Option<f64>>,
+    pending_load_songs: Cell<Option<Songs>>,
 }
 
 #[gtk::template_callbacks]
@@ -265,7 +266,12 @@ impl SongsPage {
     }
 
     #[inline]
-    pub async fn load_songs(&self, songs: &Songs) {
+    pub async fn load_songs(&self, songs: Songs) {
+        match self.view_stack.is_mapped() {
+            false => return self.pending_load_songs.set(Some(songs)),
+            true => self.pending_load_songs.set(None),
+        }
+
         let id = self.contents_id.get().wrapping_add(1);
         self.contents_id.set(id);
         if songs.is_empty() {
@@ -316,8 +322,8 @@ impl SongsPage {
             return;
         }
 
-        // Restore the previous scroll position and update sort fields if already mapped,
-        // otherwise it will happen when mapped (see `connect_map` in `constructed`)
+        // It could've technically gone out of view (due to async), in which case
+        // it will be restored when mapped (see `connect_map` in `constructed`)
         if self.songs_grid.is_mapped() {
             self.restore_scroll_pos();
         }
@@ -553,24 +559,22 @@ impl ObjectSubclass for SongsPage {
 }
 impl ObjectImpl for SongsPage {
     fn constructed(&self) {
-        self.songs_grid.connect_map(glib::clone!(
+        self.view_stack.connect_map(glib::clone!(
             #[weak(rename_to = songs_page)]
             self,
             move |_| {
                 if songs_page.songs_grid.factory().is_none() {
                     songs_page.setup_factory();
-                } else {
-                    // Setting the scroll position must be done when mapped; if it
-                    // wasn't during `load_artists`, it is restored here instead
-                    songs_page.restore_scroll_pos();
                 }
+                songs_page.restore_scroll_pos(); // Setting the scroll position must be done when mapped
                 glib::spawn_future_local(async move {
-                    let Some(ref list_model) = songs_page.songs_grid.model() else {
-                        return cold_path();
-                    };
-                    songs_page
-                        .update_sort_fields(list_model, songs_page.contents_id.get())
-                        .await;
+                    if let Some(pending_songs) = songs_page.pending_load_songs.take() {
+                        songs_page.load_songs(pending_songs).await;
+                    } else if let Some(ref list_model) = songs_page.songs_grid.model() {
+                        songs_page
+                            .update_sort_fields(list_model, songs_page.contents_id.get())
+                            .await;
+                    }
                     songs_page.update_tag_filter_list();
                     songs_page.handle_filters_changed();
                 });

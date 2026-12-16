@@ -21,7 +21,7 @@ impl ArtistsPage {
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to=artists_page)]
             self.imp(),
-            async move { artists_page.load_artists(&artists).await }
+            async move { artists_page.load_artists(artists).await }
         ));
     }
 

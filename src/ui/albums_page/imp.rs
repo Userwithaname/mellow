@@ -74,6 +74,7 @@ pub struct AlbumsPage {
 
     shuffle: Cell<bool>,
     pending_scroll_pos: Cell<Option<f64>>,
+    pending_load_albums: Cell<Option<Albums>>,
 }
 
 #[gtk::template_callbacks]
@@ -265,7 +266,12 @@ impl AlbumsPage {
     }
 
     #[inline]
-    pub async fn load_albums(&self, albums: &Albums) {
+    pub async fn load_albums(&self, albums: Albums) {
+        match self.view_stack.is_mapped() {
+            false => return self.pending_load_albums.set(Some(albums)),
+            true => self.pending_load_albums.set(None),
+        }
+
         let id = self.contents_id.get().wrapping_add(1);
         self.contents_id.set(id);
         if albums.is_empty() {
@@ -319,8 +325,8 @@ impl AlbumsPage {
             return;
         }
 
-        // Restore the previous scroll position and update sort fields if already mapped,
-        // otherwise it will happen when mapped (see `connect_map` in `constructed`)
+        // It could've technically gone out of view (due to async), in which case
+        // it will be restored when mapped (see `connect_map` in `constructed`)
         if self.albums_grid.is_mapped() {
             self.restore_scroll_pos();
         }
@@ -568,24 +574,22 @@ impl ObjectSubclass for AlbumsPage {
 }
 impl ObjectImpl for AlbumsPage {
     fn constructed(&self) {
-        self.albums_grid.connect_map(glib::clone!(
+        self.view_stack.connect_map(glib::clone!(
             #[weak(rename_to = albums_page)]
             self,
             move |_| {
                 if albums_page.albums_grid.factory().is_none() {
                     albums_page.setup_factory();
-                } else {
-                    // Setting the scroll position must be done when mapped; if it
-                    // wasn't during `load_artists`, it is restored here instead
-                    albums_page.restore_scroll_pos();
                 }
+                albums_page.restore_scroll_pos(); // Setting the scroll position must be done when mapped
                 glib::spawn_future_local(async move {
-                    let Some(ref list_model) = albums_page.albums_grid.model() else {
-                        return cold_path();
-                    };
-                    albums_page
-                        .update_sort_fields(list_model, albums_page.contents_id.get())
-                        .await;
+                    if let Some(pending_albums) = albums_page.pending_load_albums.take() {
+                        albums_page.load_albums(pending_albums).await;
+                    } else if let Some(ref list_model) = albums_page.albums_grid.model() {
+                        albums_page
+                            .update_sort_fields(list_model, albums_page.contents_id.get())
+                            .await;
+                    }
                     albums_page.update_tag_filter_list();
                     albums_page.handle_filters_changed();
                 });

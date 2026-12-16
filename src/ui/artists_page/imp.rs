@@ -65,6 +65,7 @@ pub struct ArtistsPage {
 
     shuffle: Cell<bool>,
     pending_scroll_pos: Cell<Option<f64>>,
+    pending_load_artists: Cell<Option<Artists>>,
 }
 
 #[gtk::template_callbacks]
@@ -245,7 +246,12 @@ impl ArtistsPage {
     }
 
     #[inline]
-    pub async fn load_artists(&self, artists: &Artists) {
+    pub async fn load_artists(&self, artists: Artists) {
+        match self.view_stack.is_mapped() {
+            false => return self.pending_load_artists.set(Some(artists)),
+            true => self.pending_load_artists.set(None),
+        }
+
         let id = self.contents_id.get().wrapping_add(1);
         self.contents_id.set(id);
         if artists.is_empty() {
@@ -298,8 +304,8 @@ impl ArtistsPage {
             return;
         }
 
-        // Restore the previous scroll position and update sort fields if already mapped,
-        // otherwise it will happen when mapped (see `connect_map` in `constructed`)
+        // It could've technically gone out of view (due to async), in which case
+        // it will be restored when mapped (see `connect_map` in `constructed`)
         if self.artists_grid.is_mapped() {
             self.restore_scroll_pos();
         }
@@ -531,24 +537,22 @@ impl ObjectSubclass for ArtistsPage {
 }
 impl ObjectImpl for ArtistsPage {
     fn constructed(&self) {
-        self.artists_grid.connect_map(glib::clone!(
+        self.view_stack.connect_map(glib::clone!(
             #[weak(rename_to = artists_page)]
             self,
             move |_| {
                 if artists_page.artists_grid.factory().is_none() {
-                    artists_page.setup_factory(); // Lazy init
-                } else {
-                    // Setting the scroll position must be done when mapped; if it
-                    // wasn't during `load_artists`, it is restored here instead
-                    artists_page.restore_scroll_pos();
+                    artists_page.setup_factory();
                 }
+                artists_page.restore_scroll_pos(); // Setting the scroll position must be done when mapped
                 glib::spawn_future_local(async move {
-                    let Some(ref list_model) = artists_page.artists_grid.model() else {
-                        return cold_path();
-                    };
-                    artists_page
-                        .update_sort_fields(list_model, artists_page.contents_id.get())
-                        .await;
+                    if let Some(pending_artists) = artists_page.pending_load_artists.take() {
+                        artists_page.load_artists(pending_artists).await;
+                    } else if let Some(ref list_model) = artists_page.artists_grid.model() {
+                        artists_page
+                            .update_sort_fields(list_model, artists_page.contents_id.get())
+                            .await;
+                    }
                     artists_page.update_tag_filter_list();
                     artists_page.handle_filters_changed();
                 });
