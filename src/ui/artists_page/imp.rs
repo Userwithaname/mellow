@@ -544,7 +544,9 @@ impl ObjectImpl for ArtistsPage {
                 if artists_page.artists_grid.factory().is_none() {
                     artists_page.setup_factory();
                 }
-                artists_page.restore_scroll_pos(); // Setting the scroll position must be done when mapped
+                // Setting the scroll position must be done when mapped; if it
+                // wasn't during `load_artists`, it is restored here instead
+                artists_page.restore_scroll_pos();
                 glib::spawn_future_local(async move {
                     if let Some(pending_artists) = artists_page.pending_load_artists.take() {
                         artists_page.load_artists(pending_artists).await;
