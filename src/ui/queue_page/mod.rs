@@ -1,5 +1,6 @@
 use adw::{prelude::*, subclass::prelude::*};
 use core::cell::Ref;
+use core::ops::{Add, Sub};
 use gtk::{gdk, glib};
 
 use crate::excuses::EXP_INIT;
@@ -52,7 +53,7 @@ impl QueuePage {
             true => "media-playlist-shuffle-symbolic",
             false => "media-playlist-consecutive-symbolic",
         });
-        ui.next_scroll_pos.set(QueueScrollAction::ToPlaying);
+        ui.next_scroll_pos.set(ScrollQueue::ToPlaying);
     }
 
     /// Returns the current repeat mode setting (`true`/`false`)
@@ -132,13 +133,36 @@ impl QueuePage {
     }
 }
 
-#[derive(Default, Debug, Clone, Copy)]
-pub enum QueueScrollAction {
-    /// The scroll position should remain the same after redraw
-    #[default]
-    Retain,
-    /// The scroll position should be offset by N items
-    Offset(i32),
-    /// The scroll position should change to show the currently playing item
+#[derive(Debug, Clone, Copy)]
+pub enum ScrollQueue {
+    /// Offset the current scroll position by N items (or 0 to retain)
+    FromCurrent(i32),
+    /// Scroll to the currently playing item
     ToPlaying,
+}
+impl Default for ScrollQueue {
+    #[inline]
+    fn default() -> Self {
+        ScrollQueue::FromCurrent(0)
+    }
+}
+impl Add<i32> for ScrollQueue {
+    type Output = ScrollQueue;
+    #[inline]
+    fn add(mut self, rhs: i32) -> Self::Output {
+        if let ScrollQueue::FromCurrent(ref mut offset) = self {
+            *offset += rhs;
+        }
+        self
+    }
+}
+impl Sub<i32> for ScrollQueue {
+    type Output = ScrollQueue;
+    #[inline]
+    fn sub(mut self, rhs: i32) -> Self::Output {
+        if let ScrollQueue::FromCurrent(ref mut offset) = self {
+            *offset -= rhs;
+        }
+        self
+    }
 }

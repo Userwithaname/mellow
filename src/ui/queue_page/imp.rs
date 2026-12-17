@@ -5,11 +5,11 @@ use core::time::Duration;
 use gtk::CompositeTemplate;
 use gtk::{gdk, gio, glib, graphene};
 
+use super::ScrollQueue;
 use crate::excuses::EXP_INIT;
 use crate::library::{Library, library_tx};
 use crate::player::{PlayerRequest, QueueItem};
 use crate::ui::gtk_ext::GtkPictureExt;
-use crate::ui::queue_page::QueueScrollAction;
 use crate::ui::{ListRow, QueueItemObject, QueueSubpage, UpdateUI};
 use crate::util::{Forever, wrap_index};
 use crate::util::hint::cold;
@@ -63,7 +63,7 @@ pub struct QueuePage {
     queue_item_objects: RefCell<Vec<QueueItemObject>>,
     list_model: OnceCell<gio::ListStore>,
     pub drag_row: OnceCell<ListRow>,
-    pub next_scroll_pos: Cell<QueueScrollAction>,
+    pub next_scroll_pos: Cell<ScrollQueue>,
     pan_loop_direction: Cell<PanLoopDirection>,
 
     pub song_queue: RefCell<Box<[QueueItem]>>,
@@ -109,14 +109,14 @@ impl QueuePage {
     }
     #[template_callback]
     pub fn handle_pan_up(&self) {
-        self.next_scroll_pos.set(QueueScrollAction::Retain);
+        self.next_scroll_pos.set(ScrollQueue::FromCurrent(0));
         self.view_pan_offset
             .set((self.view_pan_offset.get() - 1) % self.queue_length.get() as isize);
         self.draw_queue(self.playing_index.get());
     }
     #[template_callback]
     pub fn handle_pan_down(&self) {
-        self.next_scroll_pos.set(QueueScrollAction::Offset(1));
+        self.next_scroll_pos.set(ScrollQueue::FromCurrent(1));
         self.view_pan_offset
             .set((self.view_pan_offset.get() + 1) % self.queue_length.get() as isize);
         self.draw_queue(self.playing_index.get());
@@ -128,7 +128,7 @@ impl QueuePage {
         {
             self.scroll_to_model_item(model_index);
         } else {
-            self.next_scroll_pos.set(QueueScrollAction::ToPlaying);
+            self.next_scroll_pos.set(ScrollQueue::ToPlaying);
             self.draw_queue(self.playing_index.get());
         }
     }
@@ -190,8 +190,6 @@ impl QueuePage {
 
     pub fn draw_queue(&self, playing: usize) {
         match self.view_stack.is_mapped() {
-            // TEST: Could be problematic for `next_scroll_pos` because only the latest
-            // one would apply, however I haven't found any issues with it thus far
             false => return self.draw_pending.set(Some(playing)),
             true => self.draw_pending.set(None),
         }
@@ -246,7 +244,7 @@ impl QueuePage {
         }
 
         // Panning offset has to be updated first to avoid having to draw twice
-        if matches!(self.next_scroll_pos.get(), QueueScrollAction::ToPlaying) {
+        if matches!(self.next_scroll_pos.get(), ScrollQueue::ToPlaying) {
             self.view_pan_offset.set(0);
         }
 
@@ -269,9 +267,7 @@ impl QueuePage {
             let n_items_before = (NUM_ITEMS_BEHIND - (center - start)).min(queue_length - 1);
             if n_items_before > 0 {
                 if repeat_mode != last_repeat_mode {
-                    self.next_scroll_pos.set(QueueScrollAction::Offset(
-                        n_items_before as i32, //
-                    ));
+                    self.next_scroll_pos.update(|sp| sp + n_items_before as i32);
                 }
                 let start = (queue.len() - n_items_before).max(center + 1);
                 items.splice(
@@ -289,9 +285,8 @@ impl QueuePage {
                 ));
             }
         } else if repeat_mode != last_repeat_mode {
-            self.next_scroll_pos.set(QueueScrollAction::Offset(
-                -(NUM_ITEMS_BEHIND.saturating_sub(center) as i32),
-            ));
+            self.next_scroll_pos
+                .update(|sp| sp - (NUM_ITEMS_BEHIND.saturating_sub(center) as i32));
         }
 
         let list_model = self.list_model.get().unwrap();
@@ -325,22 +320,13 @@ impl QueuePage {
         );
 
         match self.next_scroll_pos.take() {
-            // Re-apply the scroll position, because it resets on every change
-            QueueScrollAction::Retain => self.scroll_to_pos({
-                self.scrolled_window.vadjustment().value()
-                    - ((last_up_button_visible ^ up_button_visible) as i32
-                        * ((1 - up_button_visible as i32 * 2) * PAN_UP_BUTTON_HEIGHT))
-                        as f64
-            }),
-            // Scroll the view by N items (for correcting the scroll position after an action)
-            QueueScrollAction::Offset(offset) => self.scroll_to_pos(
+            ScrollQueue::FromCurrent(offset) => self.scroll_to_pos(
                 self.scrolled_window.vadjustment().value()
                     + ((last_up_button_visible ^ up_button_visible) as i32
                         * ((up_button_visible as i32 * 2 - 1) * PAN_UP_BUTTON_HEIGHT)
                         + offset * ROW_HEIGHT as i32) as f64,
             ),
-            // Scroll to the currently playing item
-            QueueScrollAction::ToPlaying => self.scroll_to_item(playing),
+            ScrollQueue::ToPlaying => self.scroll_to_item(playing),
         }
     }
 
@@ -357,9 +343,9 @@ impl QueuePage {
                 && (num_rows <= self.queue_length.get()
                     || scroll_offset.abs() < self.scrolled_window.height() / ROW_HEIGHT as i32)
             {
-                QueueScrollAction::Offset(scroll_offset)
+                ScrollQueue::FromCurrent(scroll_offset)
             } else {
-                QueueScrollAction::ToPlaying
+                ScrollQueue::ToPlaying
             },
         );
     }
@@ -942,7 +928,7 @@ impl QueuePage {
                         Ok(source) | Err(source) => source,
                     };
                     let target = target as usize;
-                    queue_page.next_scroll_pos.set(QueueScrollAction::Offset(
+                    queue_page.next_scroll_pos.set(ScrollQueue::FromCurrent(
                         match repeat || playing_index > NUM_ITEMS_BEHIND {
                             false if source < playing || source == !0 && target > playing => 1,
                             true if source > playing && target <= playing => -1,
@@ -1115,7 +1101,7 @@ impl ObjectImpl for QueuePage {
             PlayerRequest::SetRepeat(toggle.is_active()).send();
         }));
 
-        self.next_scroll_pos.set(QueueScrollAction::ToPlaying);
+        self.next_scroll_pos.set(ScrollQueue::ToPlaying);
 
         self.view_stack.connect_map(glib::clone!(
             #[weak(rename_to = queue_page)]
