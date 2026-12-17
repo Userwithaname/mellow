@@ -1117,14 +1117,13 @@ impl ObjectImpl for QueuePage {
             PlayerRequest::SetRepeat(toggle.is_active()).send();
         }));
 
-        // FIX: Doesn't work when the queue is first loaded
         self.next_scroll_pos.set(QueueScrollAction::ToPlaying);
 
         self.view_stack.connect_map(glib::clone!(
-            #[weak(rename_to = song_queue)]
+            #[weak(rename_to = queue_page)]
             self,
-            move |_| if let Some(index) = song_queue.draw_pending.take() {
-                song_queue.draw_queue(index);
+            move |_| if let Some(index) = queue_page.draw_pending.take() {
+                queue_page.draw_queue(index);
             }
         ));
 
