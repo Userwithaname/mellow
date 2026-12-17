@@ -12,6 +12,7 @@ use crate::ui::gtk_ext::GtkPictureExt;
 use crate::ui::queue_page::QueueScrollAction;
 use crate::ui::{ListRow, QueueItemObject, QueueSubpage, UpdateUI};
 use crate::util::{Forever, wrap_index};
+use crate::util::hint::cold;
 
 const NUM_ITEMS_AHEAD: usize = 45;
 const NUM_ITEMS_BEHIND: usize = 45;
@@ -189,6 +190,8 @@ impl QueuePage {
 
     pub fn draw_queue(&self, playing: usize) {
         match self.view_stack.is_mapped() {
+            // TEST: Could be problematic for `next_scroll_pos` because only the latest
+            // one would apply, however I haven't found any issues with it thus far
             false => return self.draw_pending.set(Some(playing)),
             true => self.draw_pending.set(None),
         }
@@ -243,7 +246,7 @@ impl QueuePage {
         }
 
         // Panning offset has to be updated first to avoid having to draw twice
-        if let QueueScrollAction::ToPlaying = self.next_scroll_pos.get() {
+        if matches!(self.next_scroll_pos.get(), QueueScrollAction::ToPlaying) {
             self.view_pan_offset.set(0);
         }
 
@@ -388,10 +391,11 @@ impl QueuePage {
     /// Panics if `self.queue_item_objects` `RefCell` is mutably borrowed
     #[inline]
     fn queue_index_to_model(&self, queue_index: usize) -> Result<usize, usize> {
-        let queue_objects_length = self.queue_item_objects.borrow().len();
+        let model_length = self.queue_item_objects.borrow().len();
+        let queue_length = self.queue_length.get();
         let center = wrap_index(
             self.playing_index.get() as isize + self.view_pan_offset.get(),
-            self.queue_length.get(),
+            queue_length,
         );
         match self.repeat_toggle.is_active() {
             false => {
@@ -400,17 +404,12 @@ impl QueuePage {
                     return Err(usize::MAX);
                 }
                 match queue_index + NUM_ITEMS_BEHIND.min(center) - center {
-                    value if value >= queue_objects_length => Err(value),
+                    value if value >= model_length => Err(value),
                     value => Ok(value),
                 }
             }
+            true if queue_length == 0 => return cold(Err(usize::MAX)),
             true => {
-                let queue_length = self.queue_length.get();
-                let model_length = self.queue_item_objects.borrow().len();
-                if queue_length == 0 {
-                    return Err(usize::MAX);
-                }
-
                 let start = center.saturating_sub(NUM_ITEMS_BEHIND);
                 let n_items_before = NUM_ITEMS_BEHIND
                     .min(queue_length - 1 - start)
@@ -448,19 +447,18 @@ impl QueuePage {
     #[inline]
     #[must_use]
     fn model_index_to_queue(&self, model_index: usize) -> usize {
+        let queue_length = self.queue_length.get();
         let center_index = wrap_index(
             self.playing_index.get() as isize + self.view_pan_offset.get(),
-            self.queue_length.get(),
+            queue_length,
+        );
+        debug_assert!(
+            queue_length != 0,
+            "`model_index_to_queue` used on an empty queue"
         );
         match self.repeat_toggle.is_active() {
             false => model_index + center_index - NUM_ITEMS_BEHIND.min(center_index),
             true => {
-                let queue_length = self.queue_length.get();
-                debug_assert!(
-                    queue_length != 0,
-                    "`model_index_to_queue` used on an empty queue"
-                );
-
                 // Wrapping over the start of the queue
                 let n_items_behind = NUM_ITEMS_BEHIND
                     .min(queue_length - 1)

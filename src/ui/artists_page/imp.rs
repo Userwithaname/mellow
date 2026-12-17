@@ -1,7 +1,6 @@
 use adw::{prelude::*, subclass::prelude::*};
 use core::cell::{Cell, Ref, RefCell};
 use core::cmp;
-use core::hint::cold_path;
 use fastrand;
 use glib::subclass::ObjectImplRef;
 use gtk::CompositeTemplate;
