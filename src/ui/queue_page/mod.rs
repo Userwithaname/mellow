@@ -22,15 +22,9 @@ impl QueuePage {
         let _ = self.imp().subpage.set(subpage);
     }
 
-    /// Returns the current playing item index
-    #[inline]
-    #[must_use]
-    pub fn get_playing_index(&self) -> usize {
-        self.imp().playing_index.get()
-    }
     /// Sets the current playing item index to `index`
     ///
-    /// Note: `redraw_queue` must be called manually
+    /// Note: `redraw_queue` should be called afterwards
     #[inline]
     pub fn set_playing_index(&self, index: usize) {
         self.imp().playing_index.set(index);
@@ -114,12 +108,6 @@ impl QueuePage {
     #[must_use]
     pub fn borrow_queue(&self) -> Ref<'_, Box<[QueueItem]>> {
         self.imp().song_queue.borrow()
-    }
-    /// Returns the length of the currently assigned song queue
-    #[inline]
-    #[must_use]
-    pub fn queue_length(&self) -> usize {
-        self.imp().queue_length.get()
     }
 
     /// Assigns the info for the queue item at `index`, if the item is visible

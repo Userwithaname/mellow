@@ -67,8 +67,10 @@ pub struct QueuePage {
 
     pub song_queue: RefCell<Box<[QueueItem]>>,
     pub playing_index: Cell<usize>,
-    pub queue_length: Cell<usize>,
+    queue_length: Cell<usize>,
     last_repeat_mode: Cell<bool>,
+
+    pub draw_pending: Cell<Option<usize>>,
 }
 
 #[derive(Default, Copy, Clone)]
@@ -186,6 +188,11 @@ impl QueuePage {
     }
 
     pub fn draw_queue(&self, playing: usize) {
+        match self.view_stack.is_mapped() {
+            false => return self.draw_pending.set(Some(playing)),
+            true => self.draw_pending.set(None),
+        }
+
         let queue = &**self.song_queue.borrow();
         self.playing_index.set(playing);
         let queue_length = queue.len();
@@ -1112,6 +1119,14 @@ impl ObjectImpl for QueuePage {
 
         // FIX: Doesn't work when the queue is first loaded
         self.next_scroll_pos.set(QueueScrollAction::ToPlaying);
+
+        self.view_stack.connect_map(glib::clone!(
+            #[weak(rename_to = song_queue)]
+            self,
+            move |_| if let Some(index) = song_queue.draw_pending.take() {
+                song_queue.draw_queue(index);
+            }
+        ));
 
         self.setup_model();
         self.setup_drag_and_drop();
