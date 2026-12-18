@@ -111,14 +111,14 @@ impl QueuePage {
     pub fn handle_pan_up(&self) {
         self.next_scroll_pos.set(ScrollQueue::FromCurrent(0));
         self.view_pan_offset
-            .set((self.view_pan_offset.get() - 1) % self.queue_length.get() as isize);
+            .update(|offset| (offset - 1) % self.queue_length.get() as isize);
         self.draw_queue(self.playing_index.get());
     }
     #[template_callback]
     pub fn handle_pan_down(&self) {
         self.next_scroll_pos.set(ScrollQueue::FromCurrent(1));
         self.view_pan_offset
-            .set((self.view_pan_offset.get() + 1) % self.queue_length.get() as isize);
+            .update(|offset| (offset + 1) % self.queue_length.get() as isize);
         self.draw_queue(self.playing_index.get());
     }
     #[template_callback]
@@ -286,7 +286,7 @@ impl QueuePage {
             }
         } else if repeat_mode != last_repeat_mode {
             self.next_scroll_pos
-                .update(|sp| sp - (NUM_ITEMS_BEHIND.saturating_sub(center) as i32));
+                .update(|sp| sp - NUM_ITEMS_BEHIND.saturating_sub(center) as i32);
         }
 
         let list_model = self.list_model.get().unwrap();
@@ -394,7 +394,7 @@ impl QueuePage {
                     value => Ok(value),
                 }
             }
-            true if queue_length == 0 => return cold(Err(usize::MAX)),
+            true if queue_length == 0 => cold(Err(usize::MAX)),
             true => {
                 let start = center.saturating_sub(NUM_ITEMS_BEHIND);
                 let n_items_before = NUM_ITEMS_BEHIND
@@ -605,7 +605,7 @@ impl QueuePage {
             match queue_item_object.queue_item() {
                 QueueItem::Song(_) => {
                     if queue_item_object.artwork().is_none() {
-                        queue_row.prefix_image().set_blank();
+                        row_imp.prefix_image.set_blank();
                         queue_item_object.load_artwork();
                     }
                     if queue_item_object.playing() {
@@ -718,6 +718,7 @@ impl QueuePage {
                 dragging.set(true);
 
                 #[cold]
+                #[inline(never)]
                 fn set_fallback_offsets(
                     drag_offset: &Cell<(f64, f64)>,
                     pan_up_button: &gtk::Button,
@@ -806,8 +807,7 @@ impl QueuePage {
 
                 let end_y = (start_y + offset_y) as i32;
                 if let Some(row) = (queue_page.list_box).row_at_y(end_y) {
-                    let source_row_index = (queue_page.list_box)
-                        .row_at_y(start_y as i32)
+                    let source_row_index = (queue_page.list_box.row_at_y(start_y as i32))
                         .map_or_default(|row| row.index());
                     let target_row_index = row.index();
 
@@ -924,9 +924,7 @@ impl QueuePage {
                 // items are shown (in repeat mode))
                 let playing_index = queue_page.playing_index.get();
                 if long_queue && let Ok(playing) = queue_page.queue_index_to_model(playing_index) {
-                    let source = match source {
-                        Ok(source) | Err(source) => source,
-                    };
+                    let (Ok(source) | Err(source)) = source;
                     let target = target as usize;
                     queue_page.next_scroll_pos.set(ScrollQueue::FromCurrent(
                         match repeat || playing_index > NUM_ITEMS_BEHIND {
@@ -947,6 +945,7 @@ impl QueuePage {
             let queue_page = self.to_owned();
             let drag_row = drag_row.clone();
             move |_, key, _, _| {
+                // Cancel if escape key was pressed
                 if key.to_unicode() == Some('\u{1b}') {
                     dragging.reset_state(&queue_page, &drag_container, &drag_row);
                 }
