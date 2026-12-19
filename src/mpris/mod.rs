@@ -54,6 +54,7 @@ impl UpdateMPRIS {
 /// during initialization and when updating the metadata
 pub async fn controller(rx: async_channel::Receiver<UpdateMPRIS>) -> zbus::Result<()> {
     let mpris_player = mpris_server::Player::builder(about::APP_ID)
+        .desktop_entry(about::APP_ID)
         .identity(about::APP_NAME)
         .can_play(true)
         .can_pause(true)

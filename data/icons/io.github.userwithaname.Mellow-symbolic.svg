@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="16"
+   height="16"
+   id="svg11300"
+   version="1.0"
+   style="display:inline;enable-background:new"
+   viewBox="0 0 16 16"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg"
+   xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+   xmlns:cc="http://creativecommons.org/ns#"
+   xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <title
+     id="title4162">Adwaita Icon Template</title>
+  <defs
+     id="defs3">
+    <linearGradient
+       id="swatch4">
+      <stop
+         style="stop-color:#d239ff;stop-opacity:1;"
+         offset="0"
+         id="stop4" />
+    </linearGradient>
+  </defs>
+  <g
+     id="layer1"
+     style="display:inline"
+     transform="translate(-160,-172)">
+    <g
+       id="layer4"
+       style="display:inline">
+      <rect
+         style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:0;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate"
+         id="symbolic"
+         width="16"
+         height="16"
+         x="160"
+         y="172" />
+    </g>
+    <g
+       id="layer9"
+       style="display:inline">
+      <filter
+         id="a"
+         height="1"
+         width="1"
+         x="0"
+         y="0">
+        <feColorMatrix
+           in="SourceGraphic"
+           type="matrix"
+           values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0"
+           id="feColorMatrix161671" />
+      </filter>
+      <clipPath
+         id="c">
+        <path
+           d="M 0,0 H 1600 V 1200 H 0 Z"
+           id="path161679" />
+      </clipPath>
+      <g
+         id="g4"
+         transform="matrix(0.13109037,0,0,0.13109037,159.8029,149.20161)"
+         style="display:inline;enable-background:new">
+        <path
+           id="path4"
+           d="m 101.74946,248.66099 -45.399356,26.21133 a 15.142927,15.142927 30 0 1 -22.71439,-13.11416 l 0,-52.42266 a 15.142927,15.142927 150 0 1 22.71439,-13.11416 l 45.399356,26.21133 a 15.142927,15.142927 90 0 1 0,26.22832 z"
+           style="display:inline;stroke:#00ffff;stroke-width:0;stroke-dasharray:none"
+           transform="matrix(1.2316576,0,0,1.2316576,-26.316433,-55.736563)" />
+      </g>
+    </g>
+  </g>
+</svg>
