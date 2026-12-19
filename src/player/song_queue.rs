@@ -757,8 +757,9 @@ struct QueueSnapshot {
 }
 /// Stores the indexes of removals or insertions
 pub enum UndoAction {
+    /// Positions at which the items were removed (must be ordered from highest to lowest)
     Removed(Vec<usize>),
-    Inserted(Vec<usize>),
+    // Inserted(Vec<usize>), // Not currently planned
 }
 impl QueueSnapshot {
     #[inline]
@@ -782,36 +783,26 @@ impl QueueSnapshot {
             UndoAction::Removed(mut items) => {
                 if self.shuffle && !target.shuffle {
                     items = items.iter().map(|item| self.shuffled[*item]).collect();
-                } else if !self.shuffle && target.shuffle {
-                    // If shuffle was enabled after the snapshot, nothing needs to be done
-                    // because those items will not be in the shuffled queue until toggling
-                    // off and on again
-                    return;
                 }
-                // Must be ordered from lowest to highest (opposite of `PlayerRequest::RemoveItems`)
-                items.reverse();
-                for item in items {
+
+                if !self.shuffle && target.shuffle {
+                    // Shuffled queue refers to `songs` by index, so it must be corrected
+                    for i in &mut target.shuffled {
+                        // Reversing, so they are ordered from lowest to highest
+                        for item in items.iter().rev() {
+                            if *i >= *item {
+                                *i += 1;
+                            }
+                        }
+                    }
+                    return; // Removed items were not present in the shuffled queue
+                }
+
+                // Reversing, so they are ordered from lowest to highest
+                for item in items.into_iter().rev() {
                     // FIX: Doesn't correctly restore the playing index after removing the playing item
                     if !target_empty && item <= target.index {
                         target.index += 1;
-                    }
-                }
-            }
-            UndoAction::Inserted(mut items) => {
-                // NOTE: Insertion undo is untested (not currently used anywhere)
-                if self.shuffle && !target.shuffle {
-                    items = items.iter().map(|item| self.shuffled[*item]).collect();
-                } else if !self.shuffle && target.shuffle {
-                    // If shuffle was enabled after the snapshot, nothing needs to be done
-                    // because those items will not be in the shuffled queue until toggling
-                    // off and on again
-                    return;
-                }
-                // Must be ordered from highest to lowest (opposite of `PlayerRequest::InsertItems`)
-                items.reverse();
-                for item in items {
-                    if item < target.index {
-                        target.index -= 1;
                     }
                 }
             }
