@@ -89,6 +89,7 @@ pub struct Window {
 impl Window {
     #[inline]
     pub fn init_settings_page(&self, style_manager: adw::StyleManager) {
+        let queue_page = self.queue_page.imp();
         self.settings_page.init(
             style_manager,
             // Responsive background style widgets
@@ -104,8 +105,8 @@ impl Window {
             ],
             // Responsive OSD style widgets
             vec![
-                (self.queue_page.imp().to_playing.get()).upcast::<gtk::Widget>(),
-                (self.queue_page.imp().drag_row.get().unwrap().clone()).upcast::<gtk::Widget>(),
+                (queue_page.to_playing.get()).upcast::<gtk::Widget>(),
+                (queue_page.drag_row.get().unwrap().clone()).upcast::<gtk::Widget>(),
             ],
         );
     }
@@ -609,12 +610,13 @@ impl ObjectImpl for Window {
 }
 impl WindowImpl for Window {
     fn close_request(&self) -> glib::Propagation {
-        self.obj().save_window_size().unwrap();
-        self.obj().set_visible(false);
-        match self.main_player.is_playing() && self.settings_page.play_in_background() {
-            false => glib::Propagation::Proceed,
-            true => glib::Propagation::Stop,
+        let obj = self.obj();
+        obj.save_window_size(self.settings.get().unwrap()).unwrap();
+        if self.main_player.is_playing() && self.settings_page.play_in_background() {
+            obj.set_visible(false);
+            return glib::Propagation::Stop;
         }
+        glib::Propagation::Proceed
     }
 }
 impl WidgetImpl for Window {

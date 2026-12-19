@@ -127,10 +127,10 @@ impl Application {
                 .name("library".to_owned())
                 .spawn(move || {
                     let mut library = Library::init(
-                        LibraryConfig::new(match directories.as_str() {
-                            // The value ":" means "first launch"
-                            ":" => vec![PathBuf::from(music_dir())],
-                            dirs => deserialize_list(dirs).iter().map(PathBuf::from).collect(),
+                        LibraryConfig::new(match &*directories {
+                            // IDEA: Let the users pick the directories instead
+                            ":" => vec![PathBuf::from(music_dir())], // First-launch setup
+                            d => deserialize_list(d).into_iter().map(PathBuf::from).collect(),
                         }),
                         library_rx,
                     );
@@ -139,8 +139,7 @@ impl Application {
 
                     SongQueue::init_queue(&library, startup_queue.into()).unwrap();
 
-                    // `STATE` does not need to be set here,
-                    // because it defaults to `STATE_BUSY`
+                    // `STATE` defaults to `STATE_BUSY`, so it doesn't need to be set here
                     library.discover_files();
 
                     library.request_handler().unwrap();
@@ -160,21 +159,13 @@ impl Application {
         LibraryRequest::QueueFromPaths(files).send();
     }
 
-    /// Returns the window associated with the `Application`
+    /// Shows the window if it is hidden
     ///
     /// # Panics
-    /// Panics if the application `window` is uninitialized
-    #[inline]
-    #[must_use]
-    pub fn window(&self) -> &Window {
-        self.imp().window.get().expect(EXP_INIT)
-    }
-
-    /// Shows the window if it is hidden
+    /// Panics if the `window` field has not been initialized
     #[inline]
     pub fn show_window(&self) {
-        // FIX: Window does not get raised if already shown
-        self.window().present();
+        self.imp().window.get().expect(EXP_INIT).present();
     }
 
     /// Requests all components to shutdown and blocks until they finish running
@@ -187,16 +178,15 @@ impl Application {
         let imp = self.imp();
         imp.window.get().unwrap().save_and_uninit().unwrap();
 
-        // Wait until all components stop cleanly or the `timeout` is reached
-        let timeout = Duration::from_secs(5);
+        // Wait until all components stop, or exit after timeout is reached
         let (notify_done, rx) = mpsc::channel::<()>();
         let component_handles = imp.component_handles.take().unwrap();
         let await_components = thread::spawn(move || {
             let results = component_handles.map(thread::JoinHandle::join);
             let _ = notify_done.send(());
-            let _ = results.map(Result::unwrap); // Panic if any component has crashed
+            let _ = results.map(|r| r.expect("A component has crashed"));
         });
-        if rx.recv_timeout(timeout).is_err() {
+        if rx.recv_timeout(Duration::from_secs(5)).is_err() {
             eprintln!("Exiting - component timeout was reached");
             process::exit(1);
         }

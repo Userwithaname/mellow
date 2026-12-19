@@ -34,16 +34,11 @@ impl Window {
             .property("application", app)
             .property("default-width", width)
             .property("default-height", height)
-            .property("title", about::APP_NAME)
             .property("icon-name", about::APP_ID)
+            .property("title", about::APP_NAME)
             .build();
         window.imp().init_settings_page(app.style_manager());
         window
-    }
-
-    #[inline]
-    fn settings(&self) -> &Settings {
-        self.imp().settings.get().expect(EXP_INIT)
     }
 
     /// Sets up functionality to accept external file drops
@@ -79,10 +74,9 @@ impl Window {
     /// Saves the current window size to the settings
     ///
     /// # Errors
-    /// The function errors if a `gio::Settings` value cannot be saved
+    /// The function errors if `settings` does not include the necessary keys
     #[inline]
-    pub fn save_window_size(&self) -> Result<(), glib::error::BoolError> {
-        let settings = self.settings();
+    pub fn save_window_size(&self, settings: &Settings) -> Result<(), glib::error::BoolError> {
         settings.set_int("window-width", self.size(Orientation::Horizontal))?;
         settings.set_int("window-height", self.size(Orientation::Vertical))?;
         Ok(())
@@ -92,7 +86,10 @@ impl Window {
     /// for shutdown, uninitializing various components
     ///
     /// # Errors
-    /// The function errors if a `gio::Settings` value could not be set
+    /// The function errors if `settings` does not include the necessary keys
+    ///
+    /// # Panics
+    /// Panics if the `settings` field has not been initialized
     pub fn save_and_uninit(&self) -> Result<(), glib::error::BoolError> {
         UpdateUI::Uninit.send();
 
@@ -110,7 +107,7 @@ impl Window {
         imp.songs_page.uninit();
         imp.queue_page.uninit();
 
-        let settings = self.settings();
+        let settings = imp.settings.get().expect(EXP_INIT);
         settings.set_double("volume", settings_page.volume())?;
         settings.set_boolean("gapless", settings_page.gapless())?;
         settings.set_boolean("play-in-background", settings_page.play_in_background())?;
@@ -180,6 +177,7 @@ impl Window {
             .set_shuffle(settings.boolean("albums-shuffle"));
         imp.artists_page
             .set_shuffle(settings.boolean("artists-shuffle"));
+
         let _ = imp.settings.set(settings);
 
         self.setup_actions(&songs_sort, &albums_sort, &artists_sort);
