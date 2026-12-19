@@ -849,7 +849,7 @@ impl SharedSongExt for SharedSong {
             image::imageops::FilterType::Triangle,
         );
         let mut bytes = std::io::Cursor::new(Vec::new());
-        (thumbnail.write_to(&mut bytes, image::ImageFormat::WebP)).ok()?;
+        (thumbnail.write_to(&mut bytes, image::ImageFormat::Png)).ok()?;
         bytes.set_position(0);
 
         let mut new_bytes = Vec::new();

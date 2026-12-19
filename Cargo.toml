@@ -25,7 +25,7 @@ async-channel = { version = "2.5",  default-features = false                    
 fastrand      = { version = "2.5"                                                         }
 gst           = { version = "0.25", package = "gstreamer"                                 }
 gtk           = { version = "0.11", package = "gtk4",         features = ["v4_24"]        }
-image         = { version = "0.25", default-features = false, features = ["webp", "tiff"] }
+image         = { version = "0.25", default-features = false, features = ["png", "tiff"]  }
 lofty         = { version = "0.25"                                                        }
 mpris-server  = { version = "0.11", default-features = false                              }
 
