@@ -72,11 +72,10 @@ impl SequentialTasks {
             let mut iter = 3;
             loop {
                 thread::sleep(Duration::from_millis(30));
-                let mut new_tasks = self.tasks.lock().unwrap();
-                if !new_tasks.is_empty() {
+                queue = mem::take(&mut *self.tasks.lock().unwrap());
+                if !queue.is_empty() {
                     #[cfg(feature = "verbose-logs")]
-                    println!("Running {} more sequential tasks", new_tasks.len());
-                    queue = mem::take(&mut *new_tasks);
+                    println!("Running {} more sequential tasks", queue.len());
                     continue 'run;
                 }
                 iter -= 1;
