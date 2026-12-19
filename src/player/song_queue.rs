@@ -775,6 +775,7 @@ impl QueueSnapshot {
     /// as it was at the time that this snapshot was created
     #[inline]
     fn perform_undo(self, target: &mut SongQueue) {
+        let target_empty = target.is_empty();
         target.songs = self.songs;
 
         match self.action {
@@ -791,7 +792,7 @@ impl QueueSnapshot {
                 items.reverse();
                 for item in items {
                     // FIX: Doesn't correctly restore the playing index after removing the playing item
-                    if !target.is_empty() && item <= target.index {
+                    if !target_empty && item <= target.index {
                         target.index += 1;
                     }
                 }
