@@ -1,6 +1,5 @@
 use adw::{prelude::*, subclass::prelude::*};
 use core::cell::{Cell, OnceCell, RefCell};
-use gtk::gdk_pixbuf::Pixbuf;
 use gtk::{CompositeTemplate, InterfaceColorScheme};
 use gtk::{gdk, glib};
 
@@ -372,22 +371,11 @@ impl SettingsPage {
 
     #[inline]
     pub fn set_background_from_artwork(&self, artwork: &gdk::Texture) {
-        let mut tex_dl = gdk::TextureDownloader::new(artwork);
-        tex_dl.set_format(gdk::MemoryFormat::R8g8b8a8Premultiplied);
-        let (image_data, row_stride) = tex_dl.download_bytes();
-
-        let color = Pixbuf::from_bytes(
-            &image_data,
-            gtk::gdk_pixbuf::Colorspace::Rgb,
-            true,
-            8,
-            artwork.width(),
-            artwork.height(),
-            row_stride as i32,
-        )
-        .scale_simple(1, 1, gtk::gdk_pixbuf::InterpType::Bilinear)
-        .unwrap()
-        .read_pixel_bytes();
+        let mut image = image::ImageReader::new(std::io::Cursor::new(artwork.save_to_tiff_bytes()));
+        image.set_format(image::ImageFormat::Tiff);
+        let image = image.decode().unwrap();
+        let thumbnail = image.resize_exact(1, 1, image::imageops::FilterType::Triangle);
+        let color = thumbnail.as_bytes();
 
         self.set_background_color(ColorSRGB::from([color[0], color[1], color[2]]).to_linear());
     }

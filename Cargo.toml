@@ -17,16 +17,17 @@ verbose-logs     = [] # Prints more information, such as function calls and prog
 verbose-warnings = [] # Warns about possible issues or inefficiencies (may affect performance)
 
 [build-dependencies]
-glib-build-tools = { version = "0.22.0", optional = true }
+glib-build-tools = { version = "0.22", optional = true }
 
 [dependencies]
-adw           = { version = "0.9",  package = "libadwaita",   features = ["v1_10"] }
-async-channel = { version = "2.5",  default-features = false                       }
-fastrand      = { version = "2.5"                                                  }
-gst           = { version = "0.25", package = "gstreamer"                          }
-gtk           = { version = "0.11", package = "gtk4",         features = ["v4_24"] }
-lofty         = { version = "0.25"                                                 }
-mpris-server  = { version = "0.11", default-features = false                       }
+adw           = { version = "0.9",  package = "libadwaita",   features = ["v1_10"]        }
+async-channel = { version = "2.5",  default-features = false                              }
+fastrand      = { version = "2.5"                                                         }
+gst           = { version = "0.25", package = "gstreamer"                                 }
+gtk           = { version = "0.11", package = "gtk4",         features = ["v4_24"]        }
+image         = { version = "0.25", default-features = false, features = ["webp", "tiff"] }
+lofty         = { version = "0.25"                                                        }
+mpris-server  = { version = "0.11", default-features = false                              }
 
 [profile.dev]
 debug = "line-tables-only"

@@ -1,6 +1,6 @@
 use core::error::Error;
 use core::sync::atomic::{AtomicBool, Ordering};
-use gdk::{gdk_pixbuf::Pixbuf, prelude::*};
+use gdk::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -840,29 +840,21 @@ impl SharedSongExt for SharedSong {
             *self.detailed_info.write().unwrap() = None; // Unload artwork if not used elsewhere
         }
 
-        let mut tex_dl = gdk::TextureDownloader::new(&artwork);
-        tex_dl.set_format(gdk::MemoryFormat::R8g8b8a8Premultiplied);
-        let (bytes, row_stride) = tex_dl.download_bytes();
-        let pixbuf = Pixbuf::from_bytes(
-            &bytes,
-            gtk::gdk_pixbuf::Colorspace::Rgb,
-            true,
-            8,
-            artwork.width(),
-            artwork.height(),
-            row_stride as i32,
-        )
-        .scale_simple(
+        let mut image = image::ImageReader::new(std::io::Cursor::new(artwork.save_to_tiff_bytes()));
+        image.set_format(image::ImageFormat::Tiff);
+        let image = image.decode().ok()?;
+        let thumbnail = image.resize_exact(
             256,
-            (256.0 / artwork.intrinsic_aspect_ratio()) as i32,
-            gtk::gdk_pixbuf::InterpType::Bilinear,
-        )
-        .unwrap();
+            (256.0 / artwork.intrinsic_aspect_ratio()) as u32,
+            image::imageops::FilterType::Triangle,
+        );
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        (thumbnail.write_to(&mut bytes, image::ImageFormat::WebP)).ok()?;
+        bytes.set_position(0);
 
-        // FIX: `gdk::Texture::for_pixbuf` is deprecated
-        // The documentation suggests using `glycin`, but it looks like it's
-        // currently `async`-only (which would require a major refactor)
-        Some(gdk::Texture::for_pixbuf(&pixbuf))
+        let mut new_bytes = Vec::new();
+        bytes.read_to_end(&mut new_bytes).ok()?;
+        gdk::Texture::from_bytes(&glib::Bytes::from(&*new_bytes)).ok()
     }
 }
 
