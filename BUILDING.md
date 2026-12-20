@@ -47,6 +47,7 @@ meson setup builddir --prefix=~/.local && meson install -C builddir
 
 <details>
 <summary>See the complete tree of installed files</summary>
+
 ```
 ~
 ├── .cache
