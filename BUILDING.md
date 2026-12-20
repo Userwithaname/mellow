@@ -41,7 +41,12 @@ install Mellow on your system:
 meson setup builddir --prefix=~/.local && meson install -C builddir
 ```
 
-The following files and directories will be created:
+> [!TIP]
+> Ensure the `mellow` executable is within your `$PATH` for the shortcut to work
+> correctly. The command shown above installs it to `~/.local/bin/mellow`.
+
+<details>
+<summary>See the complete tree of installed files</summary>
 ```
 ~
 ├── .cache
@@ -64,16 +69,13 @@ The following files and directories will be created:
         │       ├── io.github.userwithaname.Mellow.gschema.xml
         │       └── gschemas.compiled ⟵╮
         │           Note: May also contain schemas for other apps
-        ├── icons
-        │   └── hicolor
-        │       └── scalable
-        │           └── apps
-        │               └── io.github.userwithaname.Mellow.svg
-        └── mellow
-            └── resources.gresource
+        └── icons
+            └── hicolor
+                ├── scalable
+                │   └── apps
+                │       └── io.github.userwithaname.Mellow.svg
+                └── symbolic
+                    └── apps
+                        └── io.github.userwithaname.Mellow-symbolic.svg
 ```
-
-> [!TIP]
-> Ensure the `mellow` executable is within your `$PATH` for the shortcut to
-> work correctly. If you've used a different build command, the executable
-> might be in a different location than shown above.
+</details>
