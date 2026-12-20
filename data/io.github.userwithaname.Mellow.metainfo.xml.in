@@ -53,6 +53,25 @@
   </requires>
 
   <releases>
+    <release version="0.6.3" date="2026-12-20">
+      <description>
+        <p>Features &amp; improvements:</p>
+        <ul>
+          <li>Image downscaling for thumbnails is now done using a different library, and thumbnail caching may take up slightly less disk space due to better compression</li>
+          <li>Song queue and library pages now only load/update their contents when they are in view</li>
+          <li>The MRPIS notification now features a symbolic app icon</li>
+          <li>Various optimizations throughout</li>
+        </ul>
+        <p>Fixes:</p>
+        <ul>
+          <li>Pressing undo after emptying the queue no longer causes a crash (this was meant to be fixed in 0.6.2, but the issue was accidentally reintroduced prior to release)</li>
+          <li>Pressing undo after removing items and then enabling shuffle mode no longer causes items in the shuffled queue to change in some cases</li>
+          <li>The song queue scroll position now updates correctly when starting or restoring a queue</li>
+          <li>The tags list in the filters menu now refreshes whenever opened on <em>Songs</em> and <em>Artists</em> pages as well</li>
+          <li>Systems with MPRIS support no longer have degraded performance when performing certain actions</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.2" date="2026-12-12">
       <description>
         <p>Fixes:</p>
