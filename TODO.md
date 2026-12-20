@@ -64,6 +64,7 @@ General:
       so no buttons need to be added (and use the current design if not)
   - [ ] Move the settings to a popup window, accessed from a new menu in the overlay header
     - [ ] Apply library directory changes as a single task when the settings window is closed
+- IDEA: File deduplication for thumbnails (symlinks)
 
 Other:
 
@@ -90,11 +91,6 @@ Ideas for improvements:
 > but be excluded from the actual `songs`/`albums`/`artists` used by the
 > `Library` (design needed for enabling/disabling libraries)
 - Main player:
-  - Volume and lyrics could be accessed from the main player controls instead
-    - The volume button could open a popup with the volume slider
-      (like in Showtime (and many other video players))
-    - Lyrics could be shown above the player controls when pressing the button
-      (like in the original [mockup](mockup.md))
   - Display a hamburger menu on the opposite side of the close button:
     - Move the volume widget into the menu
     - Add a rating widget
