@@ -102,8 +102,8 @@
        gradientUnits="userSpaceOnUse"
        x1="41.054211"
        y1="276.40787"
-       x2="74.744545"
-       y2="203.91853" />
+       x2="66.476639"
+       y2="212.38809" />
     <filter
        style="color-interpolation-filters:sRGB"
        id="filter1"
@@ -165,22 +165,20 @@
        fx="74.153458"
        fy="258.30145"
        r="38.500065" />
+    <clipPath
+       clipPathUnits="userSpaceOnUse"
+       id="clipPath3">
+      <path
+         id="path3"
+         d="m 103.72184,247.52224 -49.344114,28.48883 a 13.828008,13.828008 30 0 1 -20.742012,-11.9754 v -54.81208 a 15.078315,15.078315 150 0 1 22.617473,-13.05821 l 47.468653,27.40604 a 13.828009,13.828009 90 0 1 0,23.95082 z"
+         style="display:inline;opacity:1;fill:#ff0000;fill-opacity:1;stroke:#00f2de;stroke-width:0;stroke-dasharray:none;enable-background:new"
+         transform="matrix(1.2316576,0,0,1.2316576,-24.772505,-54.11665)" />
+    </clipPath>
   </defs>
   <g
      id="layer1"
      style="display:inline"
      transform="translate(4.7683716e-7,-172)">
-    <g
-       id="layer4"
-       style="display:inline">
-      <rect
-         y="172"
-         x="-2.4810919e-07"
-         height="128"
-         width="128"
-         id="hicolor"
-         style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:0;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" />
-    </g>
     <g
        id="layer9"
        style="display:inline">
@@ -196,6 +194,17 @@
            values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0"
            id="feColorMatrix161671" />
       </filter>
+      <mask
+         id="b">
+        <g
+           filter="url(#a)"
+           id="g161676">
+          <path
+             d="M 0,0 H 16 V 16 H 0 Z"
+             fill-opacity="0.3"
+             id="path161674" />
+        </g>
+      </mask>
       <clipPath
          id="c">
         <path
@@ -203,41 +212,42 @@
            id="path161679" />
       </clipPath>
       <g
-         id="g2131"
-         style="display:inline;filter:url(#filter1)">
+         id="g3"
+         clip-path="url(#clipPath3)"
+         style="display:inline;filter:url(#filter1);enable-background:new">
         <path
            id="path64"
-           d="m 103.72184,247.52224 -49.344114,28.48883 a 13.828008,13.828008 30 0 1 -20.742012,-11.9754 v -54.81208 a 15.078315,15.078315 150 0 1 22.617473,-13.05821 l 47.468653,27.40604 a 13.828009,13.828009 90 0 1 0,23.95082 z"
+           d="m 129.59718,235.40424 -99.0985,58.71372 0.57037,-116.14411 z"
            style="display:inline;opacity:1;fill:#e3a9ff;fill-opacity:1;stroke:#00f2de;stroke-width:0;stroke-dasharray:none;enable-background:new"
            transform="matrix(1.2316576,0,0,1.2316576,-24.772505,-54.11665)" />
         <path
            id="path62"
-           d="m 103.72184,247.52224 -49.344114,28.48883 a 13.828008,13.828008 30 0 1 -20.742012,-11.9754 v -54.81208 a 15.078315,15.078315 150 0 1 22.617473,-13.05821 l 47.468653,27.40604 a 13.828009,13.828009 90 0 1 0,23.95082 z"
+           d="m 129.59718,235.40424 -99.0985,58.71372 0.57037,-116.14411 z"
            style="display:inline;opacity:1;mix-blend-mode:multiply;fill:url(#linearGradient63);stroke:#00f2de;stroke-width:0;stroke-dasharray:none;enable-background:new"
            transform="matrix(1.2316576,0,0,1.2316576,-24.772505,-54.11665)" />
         <path
            id="path2135"
-           d="m 103.72184,247.52224 -49.344114,28.48883 a 13.828008,13.828008 30 0 1 -20.742012,-11.9754 v -54.81208 a 15.078315,15.078315 150 0 1 22.617473,-13.05821 l 47.468653,27.40604 a 13.828009,13.828009 90 0 1 0,23.95082 z"
+           d="m 129.59718,235.40424 -99.0985,58.71372 0.57037,-116.14411 z"
            style="display:inline;opacity:1;mix-blend-mode:multiply;fill:url(#linearGradient61);stroke:#00f2de;stroke-width:0;stroke-dasharray:none"
            transform="matrix(1.2316576,0,0,1.2316576,-24.772505,-54.116653)" />
         <path
            id="path60"
-           d="m 103.72184,247.52224 -49.344114,28.48883 a 13.828008,13.828008 30 0 1 -20.742012,-11.9754 v -54.81208 a 15.078315,15.078315 150 0 1 22.617473,-13.05821 l 47.468653,27.40604 a 13.828009,13.828009 90 0 1 0,23.95082 z"
+           d="m 129.59718,235.40424 -99.0985,58.71372 0.57037,-116.14411 z"
            style="display:inline;opacity:1;mix-blend-mode:multiply;fill:url(#linearGradient58);stroke:#00f2de;stroke-width:0;stroke-dasharray:none"
            transform="matrix(1.2316576,0,0,1.2316576,-24.772505,-54.116653)" />
         <path
            id="path89"
-           d="m 103.72184,247.52224 -49.344114,28.48883 a 13.828008,13.828008 30 0 1 -20.742012,-11.9754 v -54.81208 a 15.078315,15.078315 150 0 1 22.617473,-13.05821 l 47.468653,27.40604 a 13.828009,13.828009 90 0 1 0,23.95082 z"
+           d="m 129.59718,235.40424 -99.0985,58.71372 0.57037,-116.14411 z"
            style="display:inline;opacity:0.38178;mix-blend-mode:screen;fill:url(#radialGradient90);stroke:#00f2de;stroke-width:0;stroke-dasharray:none"
            transform="matrix(1.2316576,0,0,1.2316576,-24.772505,-54.116653)" />
         <path
            id="path262"
-           d="m 103.72184,247.52224 -49.344114,28.48883 a 13.828008,13.828008 30 0 1 -20.742012,-11.9754 v -54.81208 a 15.078315,15.078315 150 0 1 22.617473,-13.05821 l 47.468653,27.40604 a 13.828009,13.828009 90 0 1 0,23.95082 z"
+           d="m 129.59718,235.40424 -99.0985,58.71372 0.57037,-116.14411 z"
            style="display:inline;opacity:0.212898;mix-blend-mode:screen;fill:url(#radialGradient263);stroke:#00f2de;stroke-width:0;stroke-dasharray:none"
            transform="matrix(1.2316576,0,0,1.2316576,-24.772505,-54.116653)" />
         <path
            id="path263"
-           d="m 103.72184,247.52224 -49.344114,28.48883 a 13.828008,13.828008 30 0 1 -20.742012,-11.9754 v -54.81208 a 15.078315,15.078315 150 0 1 22.617473,-13.05821 l 47.468653,27.40604 a 13.828009,13.828009 90 0 1 0,23.95082 z"
+           d="m 129.59718,235.40424 -99.0985,58.71372 0.57037,-116.14411 z"
            style="display:inline;opacity:0.0446308;mix-blend-mode:screen;fill:url(#radialGradient265);stroke:#00f2de;stroke-width:0;stroke-dasharray:none"
            transform="matrix(1.2316576,0,0,1.2316576,-24.772505,-54.116653)" />
       </g>
