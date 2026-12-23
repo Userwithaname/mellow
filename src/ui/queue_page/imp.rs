@@ -220,7 +220,7 @@ impl QueuePage {
 
     #[inline]
     fn manage_loaded_artworks(&self, loaded: Box<[QueueItem]>, to_load: Box<[QueueItem]>) {
-        if to_load.is_empty() {
+        if loaded.is_empty() && to_load.is_empty() {
             return;
         }
         Library::run_task(library_tx(), move || {
@@ -229,8 +229,8 @@ impl QueuePage {
                     item.map_song(|song| song.unload_detailed());
                 }
             }
-            for keep in to_load {
-                keep.map_song(|song| song.load_detailed());
+            for item in to_load {
+                item.map_song(|song| song.load_detailed());
             }
         });
     }
