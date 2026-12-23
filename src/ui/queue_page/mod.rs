@@ -28,7 +28,7 @@ impl QueuePage {
     /// Note: `redraw_queue` should be called afterwards
     #[inline]
     pub fn set_playing_index(&self, index: usize) {
-        self.imp().playing_index.set(index);
+        self.imp().set_playing_index(index);
     }
 
     /// Returns the current shuffle mode setting (`true`/`false`)
@@ -80,14 +80,14 @@ impl QueuePage {
     #[inline]
     pub fn update_queue(&self, queue: Box<[QueueItem]>, playing: usize) {
         let queue_page = self.imp();
-        queue_page.set_queue_items(queue);
-        queue_page.draw_queue(playing);
+        queue_page.set_queue_items(queue, playing);
+        queue_page.draw_queue();
     }
     /// Redraws the song queue without changing it
     #[inline]
     pub fn redraw_queue(&self) {
         let queue_page = self.imp();
-        queue_page.draw_queue(queue_page.playing_index.get());
+        queue_page.draw_queue();
     }
     /// Recenters the queue UI scroll position using the new playing index
     #[inline]

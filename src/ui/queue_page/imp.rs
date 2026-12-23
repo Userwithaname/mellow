@@ -71,7 +71,7 @@ pub struct QueuePage {
     queue_length: Cell<usize>,
     last_repeat_mode: Cell<bool>,
 
-    pub draw_pending: Cell<Option<usize>>,
+    pub draw_pending: Cell<bool>,
 }
 
 #[derive(Default, Copy, Clone)]
@@ -112,14 +112,14 @@ impl QueuePage {
         self.next_scroll_pos.set(ScrollQueue::FromCurrent(0));
         self.view_pan_offset
             .update(|offset| (offset - 1) % self.queue_length.get() as isize);
-        self.draw_queue(self.playing_index.get());
+        self.draw_queue();
     }
     #[template_callback]
     pub fn handle_pan_down(&self) {
         self.next_scroll_pos.set(ScrollQueue::FromCurrent(1));
         self.view_pan_offset
             .update(|offset| (offset + 1) % self.queue_length.get() as isize);
-        self.draw_queue(self.playing_index.get());
+        self.draw_queue();
     }
     #[template_callback]
     pub fn handle_show_playing(&self) {
@@ -129,7 +129,7 @@ impl QueuePage {
             self.scroll_to_model_item(model_index);
         } else {
             self.next_scroll_pos.set(ScrollQueue::ToPlaying);
-            self.draw_queue(self.playing_index.get());
+            self.draw_queue();
         }
     }
 
@@ -184,21 +184,67 @@ impl QueuePage {
     }
 
     #[inline]
-    pub fn set_queue_items(&self, queue: Box<[QueueItem]>) {
-        self.song_queue.replace(queue);
+    pub fn set_queue_items(&self, queue: Box<[QueueItem]>, playing_index: usize) {
+        let artworks_to_load: Box<[QueueItem]> = (queue.iter())
+            .skip(playing_index.saturating_sub(1))
+            .take(3)
+            .cloned()
+            .collect();
+
+        let old_index = self.playing_index.replace(playing_index);
+        let old_queue = self.song_queue.replace(queue);
+
+        let loaded_artworks: Box<[QueueItem]> = (old_queue.iter())
+            .skip(old_index.saturating_sub(1))
+            .take(3)
+            .cloned()
+            .collect();
+        self.manage_loaded_artworks(loaded_artworks, artworks_to_load);
+    }
+    #[inline]
+    pub fn set_playing_index(&self, playing_index: usize) {
+        let old_index = self.playing_index.replace(playing_index);
+
+        let queue = self.song_queue.borrow();
+        let loaded_artworks: Box<[QueueItem]> = (queue.iter())
+            .skip(old_index.saturating_sub(1))
+            .take(3)
+            .cloned()
+            .collect();
+        let artworks_to_load: Box<[QueueItem]> = (queue.iter())
+            .skip(playing_index.saturating_sub(1))
+            .take(3)
+            .cloned()
+            .collect();
+        self.manage_loaded_artworks(loaded_artworks, artworks_to_load);
     }
 
-    pub fn draw_queue(&self, playing: usize) {
+    #[inline]
+    fn manage_loaded_artworks(&self, loaded: Box<[QueueItem]>, to_load: Box<[QueueItem]>) {
+        if to_load.is_empty() {
+            return;
+        }
+        Library::run_task(library_tx(), move || {
+            for item in loaded {
+                if !to_load.contains(&item) {
+                    item.map_song(|song| song.unload_detailed());
+                }
+            }
+            for keep in to_load {
+                keep.map_song(|song| song.load_detailed());
+            }
+        });
+    }
+
+    pub fn draw_queue(&self) {
+        // Delay updating the queue until it is on-screen
         match self.view_stack.is_mapped() {
-            false => return self.draw_pending.set(Some(playing)),
-            true => self.draw_pending.set(None),
+            false => return self.draw_pending.set(true),
+            true => self.draw_pending.set(false),
         }
 
         let queue = &**self.song_queue.borrow();
-        self.playing_index.set(playing);
         let queue_length = queue.len();
-        let old_queue_length = self.queue_length.replace(queue_length);
-
         if queue_length == 0 {
             self.view_stack.set_visible_child_name("queue_empty");
             self.list_model.get().unwrap().remove_all();
@@ -206,6 +252,9 @@ impl QueuePage {
             self.next_scroll_pos.take();
             return;
         }
+        let old_queue_length = self.queue_length.replace(queue_length);
+        let playing = self.playing_index.get();
+
         self.view_stack.set_visible_child_name("song_queue");
 
         // Validate queue selection positions if items were added or removed
@@ -291,26 +340,7 @@ impl QueuePage {
 
         let list_model = self.list_model.get().unwrap();
         list_model.splice(0, list_model.n_items(), &items);
-        let old_visible_items = mem::replace(&mut *self.queue_item_objects.borrow_mut(), items);
-
-        // Unload unneeded artworks and keep a few surrounding song artworks loaded
-        // Items panned off-screen will not keep their detailed artworks loaded
-        let old_visible_items: Box<[QueueItem]> = old_visible_items
-            .iter()
-            .map(|object| QueueItem::clone(object.queue_item()))
-            .collect();
-        let keep_artworks_range = playing.saturating_sub(1)..(playing + 2).min(queue_length);
-        let keep_artworks = queue.get(keep_artworks_range).unwrap_or_default().to_vec();
-        Library::run_task(library_tx(), move || {
-            for item in old_visible_items {
-                if !keep_artworks.contains(&item) {
-                    item.map_song(|song| song.unload_detailed());
-                }
-            }
-            for keep in keep_artworks {
-                keep.map_song(|song| song.load_detailed());
-            }
-        });
+        *self.queue_item_objects.borrow_mut() = items;
 
         let last_up_button_visible = self.pan_up_button.is_visible();
         let up_button_visible = repeat_mode || center > NUM_ITEMS_BEHIND;
@@ -1105,8 +1135,8 @@ impl ObjectImpl for QueuePage {
         self.view_stack.connect_map(glib::clone!(
             #[weak(rename_to = queue_page)]
             self,
-            move |_| if let Some(index) = queue_page.draw_pending.take() {
-                queue_page.draw_queue(index);
+            move |_| if queue_page.draw_pending.replace(false) {
+                queue_page.draw_queue();
             }
         ));
 

@@ -127,7 +127,7 @@ impl Window {
                 UpdateUI::SetQueue {
                     queue,
                     playing_index,
-                } => self.set_song_queue(queue, playing_index).await,
+                } => self.set_song_queue(queue, playing_index),
                 UpdateUI::SetQueueIndex(index) => self.set_queue_index(index),
                 UpdateUI::RecenterQueue(index) => self.queue_page.recenter(index),
                 UpdateUI::RedrawQueue => self.queue_page.redraw_queue(),
@@ -257,16 +257,10 @@ impl Window {
         }
     }
 
-    async fn set_song_queue(&self, queue: Box<[QueueItem]>, index: usize) {
-        if self.settings.get().is_none() {
-            // Yielding control if not fully initialized to improve window startup time
-            glib::timeout_future(Duration::from_millis(5)).await;
-        }
-
+    fn set_song_queue(&self, queue: Box<[QueueItem]>, index: usize) {
         #[cfg(feature = "verbose-logs")]
         println!("set_song_queue(…, {index}): {} items", queue.len());
 
-        self.queue_page.set_playing_index(index);
         self.queue_page.update_queue(queue, index);
     }
     fn set_queue_index(&self, index: usize) {
