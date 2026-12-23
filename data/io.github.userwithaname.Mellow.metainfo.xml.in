@@ -53,6 +53,19 @@
   </requires>
 
   <releases>
+    <release version="0.6.4" date="2026-12-23">
+      <description>
+        <p>Fixes:</p>
+        <ul>
+          <li>Unneeded song artworks are now properly unloaded, even when the song queue is not visible on-screen</li>
+        </ul>
+        <p>Other:</p>
+        <ul>
+          <li>The application icon no longer has aliasing artifacts on some systems</li>
+          <li>Application icon colors have been slightly adjusted</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.3" date="2026-12-20">
       <description>
         <p>Features &amp; improvements:</p>
