@@ -194,10 +194,9 @@ impl QueuePage {
         let old_index = self.playing_index.replace(playing_index);
         let old_queue = self.song_queue.replace(queue);
 
-        let loaded_artworks: Box<[QueueItem]> = (old_queue.iter())
+        let loaded_artworks: Box<[QueueItem]> = (old_queue.into_iter())
             .skip(old_index.saturating_sub(1))
             .take(3)
-            .cloned()
             .collect();
         self.manage_loaded_artworks(loaded_artworks, artworks_to_load);
     }
