@@ -367,10 +367,8 @@ impl Player {
         }
     }
 
-    /// Replaces the song queue with `queue` and skips to `index`.
-    /// If `shuffled` is `Some`, shuffle mode is enabled, and the
-    /// provided queue is used. If the `shuffled` queue is empty,
-    /// a new one is created.
+    /// Replaces the current queue with `queue`, and enables shuffle mode if `shuffled`
+    /// is `Some` (if `Some` but empty, a new shuffled queue will be created)
     #[inline]
     fn load_queue(&mut self, queue: Vec<QueueItem>, shuffled: Option<Vec<usize>>, index: usize) {
         if index >= queue.len() {
@@ -399,8 +397,8 @@ impl Player {
         }
         .send();
 
+        self.queue.set_index(index);
         self.queue.load_new(queue, shuffled);
-        self.skip_to(index);
 
         // Updating manually before using this thread to load the artwork
         self.update();
@@ -411,7 +409,6 @@ impl Player {
             song.load_detailed();
         });
 
-        UpdateUI::ExitQueueSelection.send();
         self.queue.ui_update_queue();
     }
 

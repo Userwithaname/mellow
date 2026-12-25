@@ -147,15 +147,16 @@ impl SongQueue {
         }
     }
 
-    /// Replaces the current queue with the provided one
-    /// and optionally enables shuffle mode and sets the
-    /// shuffled queue to `shuffled`. If `shuffled` is
-    /// `Some` but empty, a new one is created.
+    /// Replaces the current queue with `queue`, and enables shuffle mode if `shuffled`
+    /// is `Some` (if `Some` but empty, a new shuffled queue will be created)
     ///
-    /// Note: `ui_update_queue` must be called manually
+    /// # Note
+    /// - The playing item index should be set prior (call `set_index`)
+    /// - Call `ui_update_queue` afterwards to update the queue interface
     #[inline]
     pub fn load_new(&mut self, queue: Vec<QueueItem>, shuffled: Option<Vec<usize>>) {
         self.songs = queue;
+
         if let Some(shuffled) = shuffled {
             self.shuffle = true;
             match shuffled.is_empty() {
@@ -165,6 +166,8 @@ impl SongQueue {
         } else {
             self.shuffle = false;
         }
+
+        UpdateUI::ExitQueueSelection.send();
         self.ui_update_shuffle();
         self.ui_close_queue_subpage();
     }
