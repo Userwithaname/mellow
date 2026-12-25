@@ -116,7 +116,7 @@ impl SortedAlbums for Albums {
 }
 impl ToQueue for Albums {
     fn to_queue(&self) -> Vec<QueueItem> {
-        let mut queue = Vec::<QueueItem>::with_capacity(self.len() * 8);
+        let mut queue = Vec::with_capacity(self.len() * 8);
         for album in self {
             for song in album.lock().unwrap().songs() {
                 queue.push(QueueItem::Song(Arc::clone(song)));
@@ -128,11 +128,8 @@ impl ToQueue for Albums {
 impl ToShuffledQueue for Albums {
     fn to_shuffled_queue(&self) -> Vec<QueueItem> {
         let mut queue = Vec::with_capacity(self.len() * 8);
-        let mut shuffled: Vec<usize> = (0..self.len()).collect();
-        for i in 0..shuffled.len() {
-            let rand_index = fastrand::usize(0..shuffled.len());
-            shuffled.swap(i, rand_index);
-        }
+        let mut shuffled: Box<[usize]> = (0..self.len()).collect();
+        fastrand::shuffle(&mut *shuffled);
         for index in shuffled {
             for song in self[index].lock().unwrap().songs() {
                 queue.push(QueueItem::Song(Arc::clone(song)));
@@ -191,7 +188,7 @@ impl SortedArtists for Artists {
 }
 impl ToQueue for Artists {
     fn to_queue(&self) -> Vec<QueueItem> {
-        let mut queue = Vec::<QueueItem>::with_capacity(self.len() * 16);
+        let mut queue = Vec::with_capacity(self.len() * 16);
         for artist in self {
             for album in artist.lock().unwrap().albums() {
                 for song in album.lock().unwrap().songs() {
@@ -205,11 +202,8 @@ impl ToQueue for Artists {
 impl ToShuffledQueue for Artists {
     fn to_shuffled_queue(&self) -> Vec<QueueItem> {
         let mut queue = Vec::with_capacity(self.len() * 16);
-        let mut shuffled: Vec<usize> = (0..self.len()).collect();
-        for i in 0..shuffled.len() {
-            let rand_index = fastrand::usize(0..shuffled.len());
-            shuffled.swap(i, rand_index);
-        }
+        let mut shuffled: Box<[usize]> = (0..self.len()).collect();
+        fastrand::shuffle(&mut *shuffled);
         for index in shuffled {
             for album in self[index].lock().unwrap().albums() {
                 for song in album.lock().unwrap().songs() {

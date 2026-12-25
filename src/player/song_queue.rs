@@ -169,34 +169,24 @@ impl SongQueue {
         self.ui_close_queue_subpage();
     }
 
-    /// Creates a vec of random indexes for the shuffle mode
+    /// Assigns a new shuffled queue
     fn new_shuffled_queue(&mut self) {
         self.shuffled = (0..self.len()).collect();
-        for i in 0..self.shuffled.len() {
-            let rand_index = fastrand::usize(0..self.shuffled.len());
-            self.shuffled.swap(i, rand_index);
-        }
+        fastrand::shuffle(&mut *self.shuffled);
     }
 
-    /// Randomizes the shuffled queue without changing the playing item
+    /// Assigns a new randomly shuffled queue, without changing which item is playing
     fn update_shuffled_queue(&mut self) {
         if self.is_empty() {
             self.shuffled = Vec::new();
             return;
         }
+
         self.shuffled = (0..self.len()).collect();
-        let start = match self.local_index() {
-            index if self.shuffle => {
-                self.shuffled.swap(0, index);
-                self.index = 0;
-                1
-            }
-            _ => 0,
-        };
-        for i in start..self.shuffled.len() {
-            let rand_index = fastrand::usize(start..self.shuffled.len());
-            self.shuffled.swap(i, rand_index);
-        }
+        self.shuffled.swap(self.index, 0);
+        self.index = 0;
+
+        fastrand::shuffle(&mut self.shuffled[1..]);
     }
 
     /// Moves a song in the queue from `from` to `to`
@@ -373,13 +363,13 @@ impl SongQueue {
 
     /// Enables or disables shuffle mode for the queue
     pub fn set_shuffle(&mut self, shuffle: bool) {
-        // IDEA: Keep stoppers in the same place in the queue when toggling shuffle
+        // IDEA: Keep stoppers in their relative positions when toggling shuffle
         if !shuffle && !self.is_empty() {
             self.index = self.local_index();
         }
         self.shuffle = shuffle;
         self.ui_update_shuffle();
-        if shuffle {
+        if self.shuffle {
             self.update_shuffled_queue();
         }
         self.ui_update_queue();
