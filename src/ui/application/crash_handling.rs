@@ -12,8 +12,7 @@ use crate::util::fs::{queue_file, shuffled_queue_file};
 /// if a single thread panics, and also handles some specific cases as well
 ///
 /// Attempts to present a crash dialog before closing (handled through
-/// `UpdateUI::CrashNotice`; see also: `show_crash_dialog`), otherwise the
-/// process is stopped directly using `std::process::exit(1)` instead
+/// `UpdateUI::CrashNotice`; see also: `show_crash_dialog`), or aborts the process
 pub(super) fn handle_crash(info: &PanicHookInfo, ui_tx: &async_channel::Sender<UpdateUI>) {
     let location = match info.location() {
         Some(location) => format!(
@@ -28,16 +27,17 @@ pub(super) fn handle_crash(info: &PanicHookInfo, ui_tx: &async_channel::Sender<U
     let thread_name = thread.name().unwrap_or_default();
     let panic_reason = info.payload_as_str().unwrap_or_default();
 
-    let mut info = format!("Thread `{thread_name}` panicked at {location}:\n{panic_reason}");
-    #[allow(clippy::single_match, reason = "More branches may be added later")]
-    match thread_name {
-        "player" => handle_player_crash(&mut info),
-        _ => (),
+    let mut info = format!("\nThread `{thread_name}` panicked at {location}:\n{panic_reason}");
+
+    if thread_name == "player" {
+        handle_player_crash(&mut info);
     }
 
     eprintln!("{info}\n");
-    if ui_tx.send_blocking(UpdateUI::CrashNotice(info)).is_err() {
-        process::exit(1);
+
+    // NOTE: Also aborting for "main" since `glib::spawn_future_local` doesn't propagate panics
+    if thread_name == "main" || ui_tx.send_blocking(UpdateUI::CrashNotice(info)).is_err() {
+        process::abort();
     }
 }
 
