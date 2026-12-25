@@ -99,7 +99,7 @@ impl QueuePage {
     #[inline]
     pub fn exit_selection(&self) {
         let queue_page = self.imp();
-        if queue_page.selections.borrow().is_empty() {
+        if !queue_page.selections.borrow().is_empty() {
             queue_page.set_selection_mode(vec![]);
         }
     }
