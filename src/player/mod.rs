@@ -393,8 +393,8 @@ impl Player {
         }
         .send();
 
-        self.queue.set_index(index);
         self.queue.load_new(queue, shuffled);
+        self.skip_to(index);
 
         // Updating manually before using this thread to load the artwork
         self.update();

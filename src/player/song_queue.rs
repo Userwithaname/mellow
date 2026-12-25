@@ -151,7 +151,6 @@ impl SongQueue {
     /// is `Some` (if `Some` but empty, a new shuffled queue will be created)
     ///
     /// # Note
-    /// - The playing item index should be set prior (call `set_index`)
     /// - Call `ui_update_queue` afterwards to update the queue interface
     pub fn load_new(&mut self, queue: Vec<QueueItem>, shuffled: Option<Vec<usize>>) {
         self.songs = queue;
