@@ -376,7 +376,7 @@ impl Library {
                 },
 
                 LibraryRequest::Uninit => {
-                    if STATE.swap(STATE_CANCEL, atomic::Ordering::Release) != STATE_BUSY {
+                    if STATE.swap(STATE_CANCEL, atomic::Ordering::Release) == STATE_READY {
                         self.shutdown();
                         return Ok(());
                     }
