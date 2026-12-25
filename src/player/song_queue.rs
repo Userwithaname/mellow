@@ -153,7 +153,6 @@ impl SongQueue {
     /// # Note
     /// - The playing item index should be set prior (call `set_index`)
     /// - Call `ui_update_queue` afterwards to update the queue interface
-    #[inline]
     pub fn load_new(&mut self, queue: Vec<QueueItem>, shuffled: Option<Vec<usize>>) {
         self.songs = queue;
 
@@ -416,7 +415,6 @@ impl SongQueue {
     ///
     /// # Panics
     /// The function panics in debug builds if the queue snapshot is not available
-    #[inline]
     pub fn perform_undo(&mut self) {
         if let Some(snapshot) = self.snapshot.take() {
             snapshot.perform_undo(self);
@@ -504,7 +502,6 @@ impl SongQueue {
     }
 
     /// Updates the UI with the current queue
-    #[inline]
     pub fn ui_update_queue(&mut self) {
         #[cfg(feature = "verbose-logs")]
         println!("ui_update_queue()");
@@ -517,7 +514,6 @@ impl SongQueue {
     }
 
     /// Updates the UI with the current queue index
-    #[inline]
     pub fn ui_update_queue_index(&mut self) {
         if self.index == self.last_ui_index {
             return;

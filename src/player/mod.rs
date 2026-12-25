@@ -318,7 +318,6 @@ impl Player {
     }
 
     /// Manages the playback state
-    #[inline]
     fn update(&mut self) {
         if self.queue.is_empty() {
             let _ = self.backend.set_state(State::Null);
@@ -369,22 +368,19 @@ impl Player {
 
     /// Replaces the current queue with `queue`, and enables shuffle mode if `shuffled`
     /// is `Some` (if `Some` but empty, a new shuffled queue will be created)
-    #[inline]
     fn load_queue(&mut self, queue: Vec<QueueItem>, shuffled: Option<Vec<usize>>, index: usize) {
         if index >= queue.len() {
             cold_path();
 
-            if !queue.is_empty() {
-                // Fallback to 0 if `index` is out of bounds
-                return self.load_queue(queue, shuffled, 0);
+            if queue.is_empty() {
+                let _ = self.backend.set_state(State::Null);
+                self.queue.load_new(queue, shuffled);
+                self.ui_update_song_info();
+                Self::ui_open_playing();
+                return;
             }
 
-            let _ = self.backend.set_state(State::Null);
-            self.queue.load_new(queue, shuffled);
-            self.queue.ui_update_queue();
-            self.ui_update_song_info();
-            Self::ui_open_playing();
-            return;
+            return self.load_queue(queue, shuffled, 0); // Fallback to 0 if `index` is out of bounds
         }
 
         // Display the current song info in the UI as soon as possible
@@ -422,7 +418,6 @@ impl Player {
     }
 
     /// Removes the item at `index` from the queue
-    #[inline]
     fn remove_item(&mut self, index: usize) {
         if index == self.queue.index() {
             if self.next_song_loaded {
@@ -455,7 +450,7 @@ impl Player {
     /// Skips to the next track
     fn skip_next(&mut self) -> Result<(), gst::StateChangeError> {
         if self.next_song_loaded {
-            return self.repeat_song(); // "Repeats" the pre-loaded song, equivalent to skipping
+            return self.repeat_song(); // Pre-loaded song is treated as the current
         }
         self.backend.set_property("instant-uri", true);
         if !self.queue.get_repeat() && self.queue.is_last() && self.current_state != State::Null {
@@ -507,15 +502,12 @@ impl Player {
 
     /// Seek to a position in the song using a 0 to 1 value
     fn seek_to_position(&self, position: f64) -> Result<(), gst::StateChangeError> {
-        let target_ms = ((self.backend.query_duration::<ClockTime>())
-            .unwrap_or_default()
-            .mseconds() as f64
-            * position) as u64;
-        self.seek_to_time(ClockTime::from_mseconds(target_ms))
+        let target_ms = (self.backend.query_duration::<ClockTime>())
+            .map_or(0.0, |dur| dur.mseconds() as f64 * position);
+        self.seek_to_time(ClockTime::from_mseconds(target_ms as u64))
     }
 
     /// Seek to a particular time in the song
-    #[inline]
     fn seek_to_time(&self, time: ClockTime) -> Result<(), gst::StateChangeError> {
         match (self.backend).seek_simple(SeekFlags::FLUSH | SeekFlags::ACCURATE, time) {
             Ok(()) => {
@@ -616,7 +608,6 @@ impl Player {
     }
 
     /// Sets the playback volume
-    #[inline]
     fn set_volume(&self, volume: f64) {
         self.backend.set_property("volume", volume);
     }
@@ -672,7 +663,6 @@ impl Player {
     }
 
     /// Current playback time in the song
-    #[inline]
     fn current_time(&self) -> Option<ClockTime> {
         self.backend.query_position::<ClockTime>()
     }
@@ -687,7 +677,6 @@ impl Player {
     }
 
     /// Sends the current state to the UI receiver
-    #[inline]
     fn ui_set_state(&self) {
         let interactive = !self.queue.is_empty();
         let playing = matches!(
@@ -704,7 +693,6 @@ impl Player {
     }
 
     /// Sends the current song info to the UI receiver
-    #[inline]
     fn ui_update_song_info(&self) {
         #[cfg(feature = "verbose-logs")]
         println!("ui_update_song_info()");
@@ -792,6 +780,7 @@ impl Player {
 
     /// Sets the player to `Null` state and shows an error in the UI
     #[cold]
+    #[inline(never)]
     fn force_stop_playback(&mut self) {
         let _ = self.backend.set_state(State::Null);
         self.current_state = State::Null;
@@ -818,6 +807,7 @@ impl Player {
     }
 
     /// Uninitializes the player and writes the queue to disk
+    #[inline(never)]
     fn shutdown(self, save_queue: bool, save_time: bool) {
         let time_ms = match self.current_time().map(ClockTime::mseconds) {
             Some(time_ms) if time_ms > 999 && save_time => Some(time_ms),

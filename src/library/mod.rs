@@ -1279,6 +1279,7 @@ impl Library {
     ///
     /// # Panics
     /// The function panics if it encounters a poisoned `Mutex`
+    #[inline(never)]
     fn shutdown(mut self) {
         let check_moved = mem::take(&mut *self.check_moved.lock().unwrap());
         (self.songs).reserve_exact(self.missing_songs.len() + check_moved.len());
