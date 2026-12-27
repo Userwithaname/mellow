@@ -173,7 +173,7 @@ impl SongQueue {
     /// Assigns a new shuffled queue
     fn new_shuffled_queue(&mut self) {
         self.shuffled = (0..self.len()).collect();
-        fastrand::shuffle(&mut *self.shuffled);
+        fastrand::shuffle(&mut self.shuffled);
     }
 
     /// Assigns a new randomly shuffled queue, without changing which item is playing

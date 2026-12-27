@@ -129,7 +129,7 @@ impl ToShuffledQueue for Albums {
     fn to_shuffled_queue(&self) -> Vec<QueueItem> {
         let mut queue = Vec::with_capacity(self.len() * 8);
         let mut shuffled: Box<[usize]> = (0..self.len()).collect();
-        fastrand::shuffle(&mut *shuffled);
+        fastrand::shuffle(&mut shuffled);
         for index in shuffled {
             for song in self[index].lock().unwrap().songs() {
                 queue.push(QueueItem::Song(Arc::clone(song)));
@@ -203,7 +203,7 @@ impl ToShuffledQueue for Artists {
     fn to_shuffled_queue(&self) -> Vec<QueueItem> {
         let mut queue = Vec::with_capacity(self.len() * 16);
         let mut shuffled: Box<[usize]> = (0..self.len()).collect();
-        fastrand::shuffle(&mut *shuffled);
+        fastrand::shuffle(&mut shuffled);
         for index in shuffled {
             for album in self[index].lock().unwrap().albums() {
                 for song in album.lock().unwrap().songs() {
