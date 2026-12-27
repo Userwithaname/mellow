@@ -373,14 +373,17 @@ impl SettingsPage {
     pub fn set_background_from_artwork(&self, artwork: &gdk::Texture) {
         let mut image = image::ImageReader::new(std::io::Cursor::new(artwork.save_to_tiff_bytes()));
         image.set_format(image::ImageFormat::Tiff);
-        let image = image.decode().unwrap();
+        let Ok(image) = image.decode() else {
+            core::hint::cold_path();
+            return self.reset_background_color();
+        };
         let color = image.resize_exact(1, 1, image::imageops::FilterType::Triangle);
         let color = color.as_bytes();
 
         self.set_background_color(
             ColorSRGB::from(match color.len() {
-                3 => [color[0], color[1], color[2]],
-                _ => [color[0], color[0], color[0]], // `artwork` could be grayscale
+                3.. => [color[0], color[1], color[2]], // From RGB (ignoring possible alpha channel)
+                ..3 => [color[0], color[0], color[0]], // From grayscale
             })
             .to_linear(),
         );
