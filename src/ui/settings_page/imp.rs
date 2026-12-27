@@ -55,7 +55,7 @@ pub struct SettingsPage {
     #[template_child]
     pub empty_queue: TemplateChild<gtk::CheckButton>,
 
-    pub directories: RefCell<Vec<String>>,
+    pub directories: RefCell<Option<Vec<String>>>,
 
     pub css: OnceCell<gtk::CssProvider>,
     pub style_manager: OnceCell<adw::StyleManager>,
@@ -390,7 +390,7 @@ impl SettingsPage {
     }
 
     #[inline]
-    pub fn set_directories(&self, directories: &[String]) {
+    pub fn set_directories(&self, directories: Vec<String>) {
         self.allow_library_changes(true);
         self.directory_list.remove_all();
         for (i, directory) in directories.iter().enumerate() {
@@ -440,7 +440,7 @@ impl SettingsPage {
             add_directory_button.add_css_class("suggested-action");
             self.directory_list.append(&add_directory_button);
         }
-        self.directories.replace(directories.into());
+        self.directories.replace(Some(directories));
     }
 }
 

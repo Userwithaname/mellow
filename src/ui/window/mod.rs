@@ -115,7 +115,10 @@ impl Window {
         settings.set_boolean("remember-time", remember_time)?;
         settings.set_boolean("adaptive-colors", settings_page.adaptive_colors())?;
         settings.set_enum("color-scheme", settings_page.color_scheme().cast_signed())?;
-        settings.set_string("directories", &serialize_list(&settings_page.directories()))?;
+
+        if let Some(directories) = &*settings_page.directories() {
+            settings.set_string("directories", &serialize_list(directories))?;
+        }
 
         settings.set_boolean(
             "thumbnail-caching",

@@ -202,14 +202,14 @@ impl SettingsPage {
     /// Returns the list of directories shown in the UI
     #[inline]
     #[must_use]
-    pub fn directories(&self) -> Vec<String> {
-        self.imp().directories.borrow().clone()
+    pub fn directories(&self) -> Ref<'_, Option<Vec<String>>> {
+        self.imp().directories.borrow()
     }
     /// Sets the directories displayed by the UI;
     /// note that this does not affect the library
     /// configuration
     #[inline]
-    pub fn set_directories(&self, directories: &[String]) {
+    pub fn set_directories(&self, directories: Vec<String>) {
         self.imp().set_directories(directories);
     }
 

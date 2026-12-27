@@ -139,7 +139,7 @@ impl Window {
                 UpdateUI::Repeat(repeat) => self.queue_page.update_repeat(repeat),
 
                 UpdateUI::Progress(progress) => self.update_progress(progress),
-                UpdateUI::SetLibraryDirs(dirs) => self.set_library_dirs(&dirs),
+                UpdateUI::SetLibraryDirs(dirs) => self.set_library_dirs(dirs),
                 UpdateUI::SetLibrarySongs(songs) => self.load_library_songs(songs),
                 UpdateUI::SetLibraryAlbums(albums) => self.load_library_albums(albums),
                 UpdateUI::SetLibraryArtists(artists) => self.load_library_artists(artists),
@@ -383,8 +383,8 @@ impl Window {
         }
     }
 
-    fn set_library_dirs(&self, dirs: &[String]) {
-        self.settings_page.set_directories(dirs);
+    fn set_library_dirs(&self, directories: Vec<String>) {
+        self.settings_page.set_directories(directories);
     }
 
     pub fn focus_library(&self) {
