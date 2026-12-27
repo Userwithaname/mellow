@@ -169,7 +169,7 @@ impl Player {
             gapless: true,
 
             current_state: State::Null,
-            pending_state: None,
+            pending_state: Some(State::Paused),
             next_song_loaded: false,
             seeking: false,
 
@@ -329,14 +329,17 @@ impl Player {
             QueueItem::Song(song) => {
                 if self.queue.pending_track {
                     let file_uri = song.get_uri();
-                    println!("\n{file_uri}");
-                    self.backend.set_property("uri", file_uri);
-                    self.queue.pending_track = false;
+                    if self.current_state != State::Null || self.pending_state.is_some() {
+                        println!("\n{file_uri}");
+                        self.backend.set_property("uri", file_uri);
+                        self.queue.pending_track = false;
+                    } else {
+                        eprintln!("Not loaded due to previous error: {file_uri}");
+                    }
 
                     if self.current_state == State::Null {
                         self.ui_update_song_info();
                         self.queue.ui_update_queue_index();
-                        self.request_state(State::Paused);
                         self.next_song_loaded = false;
                     } else {
                         self.next_song_loaded = self.can_use_gapless();
@@ -783,6 +786,7 @@ impl Player {
     #[inline(never)]
     fn force_stop_playback(&mut self) {
         let _ = self.backend.set_state(State::Null);
+        self.backend.set_property("uri", "");
         self.current_state = State::Null;
         self.pending_state = None;
         self.next_song_loaded = false;
