@@ -374,10 +374,16 @@ impl SettingsPage {
         let mut image = image::ImageReader::new(std::io::Cursor::new(artwork.save_to_tiff_bytes()));
         image.set_format(image::ImageFormat::Tiff);
         let image = image.decode().unwrap();
-        let thumbnail = image.resize_exact(1, 1, image::imageops::FilterType::Triangle);
-        let color = thumbnail.as_bytes();
+        let color = image.resize_exact(1, 1, image::imageops::FilterType::Triangle);
+        let color = color.as_bytes();
 
-        self.set_background_color(ColorSRGB::from([color[0], color[1], color[2]]).to_linear());
+        self.set_background_color(
+            ColorSRGB::from(match color.len() {
+                3 => [color[0], color[1], color[2]],
+                _ => [color[0], color[0], color[0]], // `artwork` could be grayscale
+            })
+            .to_linear(),
+        );
     }
 
     #[inline]
