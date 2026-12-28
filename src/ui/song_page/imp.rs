@@ -7,9 +7,7 @@ use std::sync::Arc;
 use crate::excuses::{ACTION_ERR, EXP_INIT};
 use crate::library::{SharedSong, ToQueue};
 use crate::player::{PlayerRequest, QueueItem, player_tx};
-use crate::ui::ToastButton;
-use crate::ui::{Rating, show_queue};
-use crate::ui::{UpdateUI, ui_tx};
+use crate::ui::{Rating, ToastButton, UpdateUI, show_queue, ui_tx};
 
 #[derive(Default, CompositeTemplate)]
 #[template(file = "song_page.ui")]

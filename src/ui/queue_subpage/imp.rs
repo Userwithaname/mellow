@@ -7,9 +7,7 @@ use std::sync::Arc;
 use crate::excuses::ACTION_ERR;
 use crate::library::SharedAlbum;
 use crate::player::{PlayerRequest, QueueItem, player_tx};
-use crate::ui::Rating;
-use crate::ui::ToastButton;
-use crate::ui::{UpdateUI, ui_tx};
+use crate::ui::{Rating, ToastButton, UpdateUI, ui_tx};
 
 #[derive(Default, CompositeTemplate)]
 #[template(file = "queue_subpage.ui")]
