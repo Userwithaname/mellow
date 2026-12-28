@@ -82,7 +82,7 @@
 
         <child>
           <object class="AdwActionRow">
-            <signal name="activated" handler="handle_library_data_dialog" swapped="true"/>
+            <signal name="activated" handler="handle_open_library_settings" swapped="true"/>
             <property name="title" translatable="yes">Open Library Settings</property>
             <property name="icon-name">document-properties-symbolic</property>
             <property name="activatable">true</property>

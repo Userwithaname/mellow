@@ -190,16 +190,11 @@ impl LibrarySettingsDialog {
         let library_settings = self.to_owned();
         library_picker.select_folder(Some(&window), Cancellable::NONE, move |dir| {
             if let Ok(dir) = dir {
-                let dir_path = dir.path().unwrap();
-                let dir_string = dir_path.into_string().unwrap();
-                let Err(index) = library_settings
-                    .directories
-                    .borrow()
-                    .binary_search(&dir_string)
-                else {
+                let dir = dir.path().unwrap().into_string().unwrap();
+                let Err(index) = library_settings.directories.borrow().binary_search(&dir) else {
                     return;
                 };
-                library_settings.insert_directory_row(index, dir_string);
+                library_settings.insert_directory_row(index, dir);
             }
         });
     }

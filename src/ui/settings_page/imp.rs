@@ -93,11 +93,9 @@ impl SettingsPage {
     }
 
     #[template_callback]
-    pub fn handle_library_data_dialog(&self) {
+    pub fn handle_open_library_settings(&self) {
         LibrarySettingsDialog::with_directories(self.directories.borrow().as_ref().unwrap())
-            .present(Some(
-                &self.obj().root().and_upcast::<gtk::Widget>().unwrap(),
-            ));
+            .present(self.obj().root().and_upcast_ref::<gtk::Widget>());
     }
 
     #[inline]

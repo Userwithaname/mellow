@@ -2,6 +2,7 @@ use core::hint::cold_path;
 use core::sync::atomic::{self, AtomicI8};
 use core::{error::Error, mem};
 use fastrand;
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
 use std::time::{Duration, Instant};
@@ -1096,16 +1097,19 @@ impl Library {
         self.config.directories = dirs;
         self.config.directories.sort();
 
-        let mut removed_directories = old_directories.clone();
         let ui_tx = ui_tx();
         UpdateUI::SetLibraryDirs(self.config.directories_string()).send_with(ui_tx);
+
+        let mut removed_directories = old_directories.clone();
+        let old_directories = RefCell::new(Some(old_directories)); // To skip a `clone`
         UpdateUI::Notification(
             "Library directories have been updated".to_owned(),
             Some(Box::new((
                 "Undo",
                 Box::new(move || {
-                    // GTK uses an `Fn` closure instead of `FnOnce` for notification buttons
-                    let old_directories = old_directories.clone();
+                    let Some(old_directories) = old_directories.take() else {
+                        return cold_path(); // GTK uses `Fn`, but the closure runs only once
+                    };
                     Library::run_library_task(library_tx(), move |this| {
                         this.undo_set_directories(old_directories);
                     });
