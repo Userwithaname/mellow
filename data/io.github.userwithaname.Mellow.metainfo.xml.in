@@ -53,6 +53,21 @@
   </requires>
 
   <releases>
+    <release version="0.6.5" date="2026-12-28">
+      <description>
+        <p>Improvements:</p>
+        <ul>
+          <li>When encountering a playback error, the player no longer attempts to load further songs until playback is manually resumed</li>
+        </ul>
+        <p>Fixes:</p>
+        <ul>
+          <li>Starting a new queue while selection mode is active no longer causes a crash</li>
+          <li>Playing songs with artworks in grayscale color format no longer causes a crash when adaptive colors are enabled</li>
+          <li>Configured library directories are no longer lost if the application crashes early during launch</li>
+          <li>Panics in asynchronous code now crash properly instead of leaving the program in a broken state</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.4" date="2026-12-23">
       <description>
         <p>Fixes:</p>
