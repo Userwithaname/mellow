@@ -1,8 +1,8 @@
+use core::cell::Cell;
 use core::hint::cold_path;
 use core::sync::atomic::{self, AtomicI8};
 use core::{error::Error, mem};
 use fastrand;
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
 use std::time::{Duration, Instant};
@@ -1101,7 +1101,7 @@ impl Library {
         UpdateUI::SetLibraryDirs(self.config.directories_string()).send_with(ui_tx);
 
         let mut removed_directories = old_directories.clone();
-        let old_directories = RefCell::new(Some(old_directories)); // To skip a `clone`
+        let old_directories = Cell::new(Some(old_directories)); // To skip a `clone`
         UpdateUI::Notification(
             "Library directories have been updated".to_owned(),
             Some(Box::new(ToastButton {

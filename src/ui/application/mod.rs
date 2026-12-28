@@ -1,5 +1,5 @@
 use adw::{prelude::*, subclass::prelude::*};
-use core::cell::RefCell;
+use core::cell::Cell;
 use core::hint::cold_path;
 use core::time::Duration;
 use gtk::{gio, glib};
@@ -52,7 +52,7 @@ impl Application {
             // `args` is moved into the closure for `connect_startup` using `Option::take`
             let settings = gio::Settings::new(about::APP_ID);
             let handles = Self::init_components(&settings, player_rx, library_rx);
-            let args = RefCell::new(Some((settings, ui_rx, mpris_rx, handles)));
+            let args = Cell::new(Some((settings, ui_rx, mpris_rx, handles)));
 
             #[cfg(all(feature = "no-meson", feature = "gresources"))]
             gio::resources_register_include!("mellow.gresource")
