@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::library::unload_unused::UsedBy;
 use crate::library::{SharedAlbum, ToQueue};
 use crate::player::{PlayerRequest, QueueItem, player_tx};
-use crate::ui::{Rating, show_queue};
+use crate::ui::{Rating, ToastButton, show_queue};
 use crate::ui::{UpdateUI, ui_tx};
 
 #[derive(Default, CompositeTemplate)]
@@ -86,7 +86,10 @@ impl AlbumPage {
                 "Disc {disc_number} \"{}\" has been added to queue",
                 self.album_title.label()
             ),
-            Some(Box::new(("View", Box::new(show_queue)))),
+            Some(Box::new(ToastButton {
+                name: "View",
+                action: Box::new(show_queue),
+            })),
         )
         .send();
     }

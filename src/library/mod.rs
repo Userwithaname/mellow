@@ -29,7 +29,7 @@ use crate::library::song_rating::Ratable;
 use crate::library::tag_list::Taggable;
 use crate::library::{album::NewSharedAlbum, artist::NewSharedArtist};
 use crate::player::{PlayerRequest, QueueItem, player_tx};
-use crate::ui::{UI_TIMEOUT, UpdateUI, ui_tx};
+use crate::ui::{ToastButton, UI_TIMEOUT, UpdateUI, ui_tx};
 use crate::util::fs::{songs_file, visit_dirs, write_file_with_opt_backup};
 use crate::util::tasks::{BoxedTask, Runner};
 
@@ -1104,9 +1104,9 @@ impl Library {
         let old_directories = RefCell::new(Some(old_directories)); // To skip a `clone`
         UpdateUI::Notification(
             "Library directories have been updated".to_owned(),
-            Some(Box::new((
-                "Undo",
-                Box::new(move || {
+            Some(Box::new(ToastButton {
+                name: "Undo",
+                action: Box::new(move || {
                     let Some(old_directories) = old_directories.take() else {
                         return cold_path(); // GTK uses `Fn`, but the closure runs only once
                     };
@@ -1114,7 +1114,7 @@ impl Library {
                         this.undo_set_directories(old_directories);
                     });
                 }),
-            ))),
+            })),
         )
         .send_with(ui_tx);
 

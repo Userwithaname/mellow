@@ -5,7 +5,7 @@ use gtk::{CompositeTemplate, glib};
 use crate::library::unload_unused::UsedBy;
 use crate::library::{SharedArtist, ToQueue, ToShuffledQueue};
 use crate::player::{PlayerRequest, player_tx};
-use crate::ui::{UpdateUI, show_queue, ui_tx};
+use crate::ui::{ToastButton, UpdateUI, show_queue, ui_tx};
 
 #[derive(Default, CompositeTemplate)]
 #[template(file = "artist_page.ui")]
@@ -79,7 +79,10 @@ impl ArtistPage {
                 "Artist \"{}\" has been added to queue",
                 self.artist_name.label()
             ),
-            Some(Box::new(("View", Box::new(show_queue)))),
+            Some(Box::new(ToastButton {
+                name: "View",
+                action: Box::new(show_queue),
+            })),
         )
         .send_with(ui_tx);
     }

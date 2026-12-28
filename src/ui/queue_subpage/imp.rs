@@ -8,6 +8,7 @@ use crate::excuses::ACTION_ERR;
 use crate::library::SharedAlbum;
 use crate::player::{PlayerRequest, QueueItem, player_tx};
 use crate::ui::Rating;
+use crate::ui::ToastButton;
 use crate::ui::{UpdateUI, ui_tx};
 
 #[derive(Default, CompositeTemplate)]
@@ -79,7 +80,10 @@ impl QueueSubpage {
         PlayerRequest::RemoveItem(index).send();
         UpdateUI::Notification(
             format!("Removed from the queue: \"{}\"", self.song_title.label()),
-            Some(Box::new(("Undo", Box::new(|| PlayerRequest::Undo.send())))),
+            Some(Box::new(ToastButton {
+                name: "Undo",
+                action: Box::new(|| PlayerRequest::Undo.send()),
+            })),
         )
         .send();
     }

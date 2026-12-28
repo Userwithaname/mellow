@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::excuses::{ACTION_ERR, EXP_INIT};
 use crate::library::{SharedSong, ToQueue};
 use crate::player::{PlayerRequest, QueueItem, player_tx};
+use crate::ui::ToastButton;
 use crate::ui::{Rating, show_queue};
 use crate::ui::{UpdateUI, ui_tx};
 
@@ -56,7 +57,10 @@ impl SongPage {
                 "Song \"{}\" will play next in the queue",
                 song.inspect_basic().as_ref().unwrap().title
             ),
-            Some(Box::new(("View", Box::new(show_queue)))),
+            Some(Box::new(ToastButton {
+                name: "View",
+                action: Box::new(show_queue),
+            })),
         )
         .send();
     }
@@ -71,7 +75,10 @@ impl SongPage {
                 "Song \"{}\" has been added to queue",
                 song.inspect_basic().as_ref().unwrap().title
             ),
-            Some(Box::new(("View", Box::new(show_queue)))),
+            Some(Box::new(ToastButton {
+                name: "View",
+                action: Box::new(show_queue),
+            })),
         )
         .send();
     }

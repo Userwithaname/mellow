@@ -10,9 +10,9 @@ use crate::excuses::EXP_INIT;
 use crate::library::{Library, library_tx};
 use crate::player::{PlayerRequest, QueueItem};
 use crate::ui::gtk_ext::GtkPictureExt;
-use crate::ui::{ListRow, QueueItemObject, QueueSubpage, UpdateUI};
-use crate::util::{Forever, wrap_index};
+use crate::ui::{ListRow, QueueItemObject, QueueSubpage, ToastButton, UpdateUI};
 use crate::util::hint::cold;
+use crate::util::{Forever, wrap_index};
 
 const NUM_ITEMS_AHEAD: usize = 45;
 const NUM_ITEMS_BEHIND: usize = 45;
@@ -98,7 +98,10 @@ impl QueuePage {
         if !selected_items.is_empty() {
             UpdateUI::Notification(
                 format!("Removed {} items from the queue", selected_items.len()),
-                Some(Box::new(("Undo", Box::new(|| PlayerRequest::Undo.send())))),
+                Some(Box::new(ToastButton {
+                    name: "Undo",
+                    action: Box::new(|| PlayerRequest::Undo.send()),
+                })),
             )
             .send();
             PlayerRequest::RemoveItems(selected_items.iter().map(|item| item.0 as usize).collect())

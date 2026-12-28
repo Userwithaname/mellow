@@ -81,7 +81,10 @@ pub fn init_ui_tx(
     UI_TX.set(ui_tx)
 }
 
-pub type ToastButtonAction = Box<(&'static str, Box<dyn Fn() + Send + 'static>)>;
+pub struct ToastButton {
+    pub name: &'static str,
+    pub action: Box<dyn Fn() + Send + 'static>,
+}
 #[must_use = "Use `.send` or `.send_with` to send through the channel"]
 pub enum UpdateUI {
     PlayerState {
@@ -189,8 +192,8 @@ pub enum UpdateUI {
     RunAction(&'static str),
     /// Shows a progress bar with the specified progress value, or hides it
     Progress(Option<f64>),
-    /// Displays the notification message (optionally takes a button name and action closure)
-    Notification(String, Option<ToastButtonAction>),
+    /// Displays the message as a toast notification, with an optional button
+    Notification(String, Option<Box<ToastButton>>),
     /// Dismisses all visible toast notifications
     DismissNotifications,
 

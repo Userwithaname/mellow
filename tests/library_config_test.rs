@@ -35,7 +35,7 @@ mod tests {
         }
 
         if let UpdateUI::Notification(_, Some(undo)) = ui_rx.recv_blocking().unwrap() {
-            undo.1();
+            (undo.action)();
             Library::run_library_task(library_tx(), move |library| {
                 assert_eq!(
                     *library.config.directories(),

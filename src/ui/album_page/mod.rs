@@ -7,7 +7,7 @@ use crate::library::song::SharedSongExt;
 use crate::library::unload_unused::UsedBy;
 use crate::library::{Library, SharedAlbum, library_tx};
 use crate::ui::gtk_ext::GtkPictureExt;
-use crate::ui::{ListRow, UpdateUI, show_queue, ui_tx};
+use crate::ui::{ListRow, ToastButton, UpdateUI, show_queue, ui_tx};
 use crate::util::{format_duration_minutes, format_duration_ms};
 
 mod imp;
@@ -218,7 +218,10 @@ impl AlbumPage {
                 "Album \"{}\" has been added to queue",
                 imp.album_title.label()
             ),
-            Some(Box::new(("View", Box::new(show_queue)))),
+            Some(Box::new(ToastButton {
+                name: "View",
+                action: Box::new(show_queue),
+            })),
         )
         .send_with(ui_tx);
     }

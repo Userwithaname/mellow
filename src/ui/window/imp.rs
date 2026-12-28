@@ -21,7 +21,7 @@ use crate::ui::application::crash_handling::show_crash_dialog;
 use crate::ui::{AlbumPage, ArtistPage, SongPage, SubpageType};
 use crate::ui::{AlbumsPage, ArtistsPage, SongsPage};
 use crate::ui::{LibraryPage, LyricsPage, MainPlayer, QueuePage, QueueSubpage, SettingsPage};
-use crate::ui::{ToastButtonAction, UpdateUI};
+use crate::ui::{ToastButton, UpdateUI};
 use crate::util::Forever;
 
 #[derive(Default, CompositeTemplate)]
@@ -167,8 +167,8 @@ impl Window {
                     (self.main_player.activate_action(action, None)).expect(ACTION_ERR);
                 }
 
-                UpdateUI::Notification(message, action) => {
-                    self.show_toast_notification(&message, action);
+                UpdateUI::Notification(message, button) => {
+                    self.show_toast_notification(&message, button);
                 }
                 UpdateUI::DismissNotifications => self.toast_overlay.dismiss_all(),
 
@@ -527,19 +527,19 @@ impl Window {
         self.library_subpages.borrow_mut().push(SubpageType::Artist);
     }
 
-    fn show_toast_notification(&self, message: &str, action: Option<ToastButtonAction>) {
+    fn show_toast_notification(&self, message: &str, button: Option<Box<ToastButton>>) {
         // TODO: Group same notifications
         let toast = adw::Toast::builder()
             .use_markup(false)
             .title(message)
             .build();
-        if let Some(action) = action {
+        if let Some(button) = button {
             // Dismiss previous notifications in case other undo buttons are currently
             // shown, because undoing in the wrong order can result in incorrect behavior
             self.toast_overlay.dismiss_all();
 
-            toast.set_button_label(Some(action.0));
-            toast.connect_button_clicked(move |_| action.1());
+            toast.set_button_label(Some(button.name));
+            toast.connect_button_clicked(move |_| (button.action)());
         }
         self.toast_overlay.add_toast(toast);
     }
