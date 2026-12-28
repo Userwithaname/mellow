@@ -294,7 +294,10 @@ impl Library {
     #[must_use]
     pub fn init(config: LibraryConfig, library_rx: mpsc::Receiver<LibraryRequest>) -> Library {
         Library {
-            songs: Library::deserialize_songs(&songs_file()),
+            songs: cfg_select! {
+                not(test) => Library::deserialize_songs(&songs_file()),
+                test => Vec::new(),
+            },
             albums: Vec::new(),
             artists: Vec::new(),
 
@@ -310,7 +313,10 @@ impl Library {
             on_songs_set: Vec::new(),
 
             tasks: Runner::new(
+                #[cfg(not(test))]
                 thread::available_parallelism().map_or(4, |p| p.get().saturating_sub(4).max(4)),
+                #[cfg(test)]
+                1,
             ),
             config,
             rx: library_rx,
