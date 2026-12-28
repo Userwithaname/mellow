@@ -3,8 +3,8 @@ use core::cell::{Cell, OnceCell, RefCell};
 use gtk::{CompositeTemplate, InterfaceColorScheme};
 use gtk::{gdk, glib};
 
-use crate::excuses::{ACTION_ERR, EXP_INIT};
-use crate::library::{Library, LibraryRequest};
+use crate::excuses::EXP_INIT;
+use crate::library::Library;
 use crate::player::PlayerRequest;
 use crate::ui::{LibrarySettingsDialog, StartupQueueChoice};
 use crate::util::color::{ColorLinear, ColorSRGB};
@@ -29,11 +29,7 @@ pub struct SettingsPage {
 
     // Directory Settings
     #[template_child]
-    pub directory_list: TemplateChild<gtk::ListBox>,
-    #[template_child]
     pub refresh_library_button: TemplateChild<gtk::Button>,
-    #[template_child]
-    add_directory_button: TemplateChild<gtk::Button>,
 
     // Startup Settings
     pub startup_choice: RefCell<StartupQueueChoice>,
@@ -91,28 +87,17 @@ impl SettingsPage {
     }
 
     #[template_callback]
-    pub fn handle_library_data_dialog(&self) {
-        LibrarySettingsDialog::default().present(Some(
-            &self.obj().root().and_upcast::<gtk::Widget>().unwrap(),
-        ));
-    }
-    #[template_callback]
     pub fn handle_refresh_library(&self) {
         self.refresh_library_button.set_sensitive(false);
         Library::rebuild();
     }
-    #[template_callback]
-    pub fn handle_add_directory(&self) {
-        self.allow_library_changes(false); // Will be re-activated later
-        self.add_directory_button
-            .activate_action("app.add_library", None)
-            .expect(ACTION_ERR);
-    }
 
-    #[inline]
-    pub fn allow_library_changes(&self, allow: bool) {
-        self.add_directory_button.set_sensitive(allow);
-        self.directory_list.set_sensitive(allow);
+    #[template_callback]
+    pub fn handle_library_data_dialog(&self) {
+        LibrarySettingsDialog::with_directories(self.directories.borrow().as_ref().unwrap())
+            .present(Some(
+                &self.obj().root().and_upcast::<gtk::Widget>().unwrap(),
+            ));
     }
 
     #[inline]
@@ -391,55 +376,6 @@ impl SettingsPage {
 
     #[inline]
     pub fn set_directories(&self, directories: Vec<String>) {
-        self.allow_library_changes(true);
-        self.directory_list.remove_all();
-        for (i, directory) in directories.iter().enumerate() {
-            let prefix_icon = gtk::Image::builder()
-                .icon_name("folder-symbolic")
-                .margin_top(8)
-                .margin_bottom(8)
-                .build();
-            let directory_row = adw::ActionRow::builder()
-                .title(directory)
-                .selectable(true)
-                .build();
-            directory_row.add_prefix(&prefix_icon);
-            let remove_button = gtk::Button::builder()
-                .icon_name("window-close-symbolic")
-                .margin_top(8)
-                .margin_bottom(8)
-                .has_tooltip(true)
-                .tooltip_text("Remove") // TODO: Support translations
-                .css_classes(["flat", "circular"])
-                .build();
-            remove_button.connect_clicked({
-                let settings_page = self.to_owned();
-                let directory_row = directory_row.clone();
-                let directory_list = self.directory_list.clone();
-                move |_| {
-                    // Prevent removing any other directories until the list updates,
-                    // because the row index may no longer be consistent with the library
-                    settings_page.allow_library_changes(false);
-                    directory_list.remove(&directory_row); // This may seem more responsive
-
-                    LibraryRequest::RemoveLibrary(i).send();
-                }
-            });
-            directory_row.add_suffix(&remove_button);
-            self.directory_list.append(&directory_row);
-        }
-        if directories.is_empty() {
-            let add_directory_button = adw::ButtonRow::builder()
-                .title("Add Directory")
-                .start_icon_name("folder-new-symbolic")
-                .build();
-            add_directory_button.connect_activated({
-                let settings_page = self.to_owned();
-                move |_| settings_page.handle_add_directory()
-            });
-            add_directory_button.add_css_class("suggested-action");
-            self.directory_list.append(&add_directory_button);
-        }
         self.directories.replace(Some(directories));
     }
 }

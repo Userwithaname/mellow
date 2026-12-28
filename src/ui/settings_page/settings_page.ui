@@ -64,19 +64,9 @@
     <child>
       <object class="AdwPreferencesGroup">
         <property name="hexpand">true</property>
-        <property name="title" translatable="yes">Directories</property>
+        <property name="title" translatable="yes">Library</property>
         <child type="header-suffix">
           <object class="GtkBox">
-            <child>
-              <object class="GtkButton">
-                <signal name="clicked" handler="handle_library_data_dialog" swapped="true"/>
-                <property name="icon-name">document-properties-symbolic</property>
-                <property name="tooltip-text" translatable="yes">Library Settings</property>
-                <style>
-                  <class name="flat"/>
-                </style>
-              </object>
-            </child>
             <child>
               <object class="GtkButton" id="refresh_library_button">
                 <signal name="clicked" handler="handle_refresh_library" swapped="true"/>
@@ -87,24 +77,15 @@
                 </style>
               </object>
             </child>
-            <child>
-              <object class="GtkButton" id="add_directory_button">
-                <signal name="clicked" handler="handle_add_directory" swapped="true"/>
-                <property name="icon-name">folder-new-symbolic</property>
-                <property name="tooltip-text" translatable="yes">Add Directory</property>
-                <style>
-                  <class name="flat"/>
-                </style>
-              </object>
-            </child>
           </object>
         </child>
+
         <child>
-          <object class="GtkListBox" id="directory_list">
-            <property name="selection-mode">none</property>
-            <style>
-              <class name="boxed-list"/>
-            </style>
+          <object class="AdwActionRow">
+            <signal name="activated" handler="handle_library_data_dialog" swapped="true"/>
+            <property name="title" translatable="yes">Open Library Settings</property>
+            <property name="icon-name">document-properties-symbolic</property>
+            <property name="activatable">true</property>
           </object>
         </child>
       </object>

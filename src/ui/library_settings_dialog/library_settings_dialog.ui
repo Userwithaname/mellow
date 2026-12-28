@@ -7,6 +7,22 @@
       <object class="AdwPreferencesPage">
         <property name="hexpand">true</property>
 
+        Directories
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="hexpand">true</property>
+            <property name="title" translatable="yes">Directories</property>
+            <child>
+              <object class="GtkListBox" id="directory_list">
+                <property name="selection-mode">none</property>
+                <style>
+                  <class name="boxed-list"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+
         Library Data
         <child>
           <object class="AdwPreferencesGroup">

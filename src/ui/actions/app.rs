@@ -1,39 +1,10 @@
 use adw::prelude::*;
 use gio::Cancellable;
-use glib::subclass::prelude::*;
 use gtk::{gio, glib};
 
 use crate::library::LibraryRequest;
 use crate::ui::{Application, Window};
 use crate::util::fs::music_dir;
-
-#[inline]
-pub fn add_library(window: Window) -> gio::ActionEntry<Application> {
-    gio::ActionEntry::builder("add_library")
-        .activate(move |_, _, _| {
-            let filter = gtk::FileFilter::new();
-            filter.add_mime_type("inode/directory");
-            // FIX: Read-only should be selected by default
-            let library_picker = gtk::FileDialog::builder()
-                .modal(true)
-                .default_filter(&filter)
-                .accept_label("Add Library")
-                .initial_folder(&gio::File::for_path(music_dir()))
-                .build();
-
-            let window = window.clone();
-            library_picker.select_folder(Some(&window.clone()), Cancellable::NONE, move |dir| {
-                if let Ok(dir) = dir {
-                    LibraryRequest::AddLibrary(dir.path().unwrap()).send();
-                } else {
-                    // Allow changing the library through the UI again if canceled,
-                    // otherwise it will re-activate when the directory list is updated
-                    window.imp().settings_page.allow_library_changes(true);
-                }
-            });
-        })
-        .build()
-}
 
 #[inline]
 pub fn queue_from_disk(window: Window) -> gio::ActionEntry<Application> {

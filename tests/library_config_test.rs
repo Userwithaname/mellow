@@ -1,101 +1,55 @@
 #[cfg(test)]
 mod tests {
-    use mellow::init_channels;
-    use std::sync::mpsc;
+    use std::path::PathBuf;
 
-    use mellow::library::{LibraryConfig, LibraryRequest};
+    use mellow::init_channels;
+    use mellow::library::{Library, LibraryConfig, library_tx};
     use mellow::ui::UpdateUI;
 
-    struct ConfigTester {
-        config: LibraryConfig,
-        _ui_rx: async_channel::Receiver<UpdateUI>,
-        _library_rx: mpsc::Receiver<LibraryRequest>,
-    }
-
     #[test]
-    fn library_config_correctness() {
-        let mut config_tester = ConfigTester::default();
-        config_tester.test_empty_by_default();
-        config_tester.test_add_library();
-        config_tester.test_set_libraries();
-        config_tester.test_remove_library();
-        config_tester.test_sort_alphabetically();
-        config_tester.test_reject_duplicates();
-        config_tester.test_reject_empty();
-    }
+    fn library_directories_config() {
+        // NOTE: This test relies on specific order of UI channel messages
+        // (I don't know how else to test undo functionallity)
 
-    impl ConfigTester {
-        fn test_empty_by_default(&self) {
-            assert!(&self.config.directories_string().is_empty());
+        let dirs_1 = vec![PathBuf::from("/some/dir"), PathBuf::from("/test")];
+        let (_, library_rx, ui_rx, _) = init_channels().unwrap();
+        let mut library = Library::init(LibraryConfig::new(dirs_1.clone()), library_rx);
+        if let UpdateUI::SetLibraryDirs(ui_dirs) = ui_rx.recv_blocking().unwrap() {
+            assert_eq!(ui_dirs, dirs_1, "UI directories differ from `dirs_1`");
+        } else {
+            panic!("First response was not `SetLibraryDirs`");
         }
 
-        fn test_add_library(&mut self) {
-            self.config.add_library("/test".into());
-            assert_eq!(
-                self.config.directories_string(),
-                &["/test"],
-                "`test_add_library()`"
-            );
+        let dirs_2 = vec![PathBuf::from("/test"), PathBuf::from("/testing")];
+        library.set_directories(dirs_2.clone());
+        assert_eq!(
+            *library.config.directories(),
+            dirs_2,
+            "Directories differ from `dirs_2`"
+        );
+
+        if let UpdateUI::SetLibraryDirs(ui_dirs) = ui_rx.recv_blocking().unwrap() {
+            assert_eq!(ui_dirs, dirs_2, "UI directories differ from `dirs_2`");
+        } else {
+            panic!("Response was not `SetLibraryDirs`");
         }
 
-        fn test_set_libraries(&mut self) {
-            self.config.set_libraries(vec![
-                "/some/directory".into(),
-                "/some/folder".into(),
-                "/some/other/directory".into(),
-            ]);
-            assert_eq!(
-                self.config.directories_string(),
-                &["/some/directory", "/some/folder", "/some/other/directory",],
-                "`test_set_libraries()`"
-            );
+        if let UpdateUI::Notification(_, Some(undo)) = ui_rx.recv_blocking().unwrap() {
+            undo.1();
+            Library::run_library_task(library_tx(), move |library| {
+                assert_eq!(
+                    *library.config.directories(),
+                    dirs_1,
+                    "Undo did not revert directories to `dirs_1`"
+                );
+            });
+        } else {
+            panic!("Response was not `Notification`");
         }
 
-        fn test_remove_library(&mut self) {
-            self.config.remove_library(1);
-            assert_eq!(
-                self.config.directories_string(),
-                &["/some/directory", "/some/other/directory"],
-                "`test_remove_library()`"
-            );
-        }
-
-        fn test_sort_alphabetically(&mut self) {
-            self.config.add_library("/audio".into());
-            assert_eq!(
-                self.config.directories_string(),
-                &["/audio", "/some/directory", "/some/other/directory",],
-                "`test_sort_alphabetically()`"
-            );
-        }
-
-        fn test_reject_duplicates(&mut self) {
-            self.config.add_library("/some/directory".into());
-            assert_eq!(
-                self.config.directories_string(),
-                &["/audio", "/some/directory", "/some/other/directory",],
-                "`test_reject_duplicates()`"
-            );
-        }
-
-        fn test_reject_empty(&mut self) {
-            self.config.add_library("".into());
-            assert_eq!(
-                self.config.directories_string(),
-                &["/audio", "/some/directory", "/some/other/directory",],
-                "`test_reject_empty()`"
-            );
-        }
-    }
-
-    impl Default for ConfigTester {
-        fn default() -> Self {
-            let (_, library_rx, ui_rx, _) = init_channels().unwrap();
-            ConfigTester {
-                config: LibraryConfig::new(vec![]),
-                _ui_rx: ui_rx,
-                _library_rx: library_rx,
-            }
-        }
+        // NOTE: It may also be worth testing for the following behavior:
+        // - that directories are always sorted
+        // - that duplicate entries are rejected (currently handled by the UI)
+        // - that empty entries are rejected (currently relies on the file picker)
     }
 }

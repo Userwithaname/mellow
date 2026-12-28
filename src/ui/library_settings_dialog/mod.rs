@@ -1,3 +1,4 @@
+use adw::subclass::prelude::*;
 use glib::Object;
 use gtk::glib;
 
@@ -10,8 +11,11 @@ glib::wrapper! {
             gtk::Accessible, gtk::Actionable, gtk::Buildable, gtk::Orientable, gtk::ConstraintTarget;
 }
 
-impl Default for LibrarySettingsDialog {
-    fn default() -> Self {
-        Object::builder().build()
+impl LibrarySettingsDialog {
+    #[must_use]
+    pub fn with_directories(directories: &[String]) -> Self {
+        let dialog: Self = Object::builder().build();
+        dialog.imp().set_directories(directories);
+        dialog
     }
 }

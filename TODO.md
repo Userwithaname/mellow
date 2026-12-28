@@ -62,8 +62,8 @@ General:
     - Use repsonsive design to switch between a sidebar and bottom sheet based on
       window width, and keep the overlay on the side if the window is wide enough
       so no buttons need to be added (and use the current design if not)
-  - [ ] Move the settings to a popup window, accessed from a new menu in the overlay header
-    - [ ] Apply library directory changes as a single task when the settings window is closed
+  - [-] Move the settings to a popup window, accessed from a new menu in the overlay header
+    - [x] Apply library directory changes as a single task when the settings window is closed
 - IDEA: File deduplication for thumbnails (symlinks)
 
 Other:

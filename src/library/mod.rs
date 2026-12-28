@@ -252,15 +252,8 @@ pub enum LibraryRequest {
     /// Starts a player queue using the given file or directory paths
     QueueFromPaths(Vec<PathBuf>),
 
-    /// Adds a new library directory to the configuration
-    AddLibrary(PathBuf),
-    /// Removes the library directory at the given index from the configuration
-    RemoveLibrary(usize),
-
-    /// Remembers the removed directory for undo
-    RegisterUndoDirectory(PathBuf),
-    /// Re-adds the removed directory and restores its library data
-    UndoRemovedDirectory(PathBuf),
+    /// Sets library directories to the provided ones
+    SetDirectories(Vec<PathBuf>),
 
     /// Runs the given task on the thread pool, in the background
     RunTask(BoxedTask),
@@ -356,13 +349,7 @@ impl Library {
                 LibraryRequest::CancelRebuild(time) => self.cancel_library_build(time),
                 LibraryRequest::Rebuild(time) => self.start_library_build(time),
 
-                LibraryRequest::AddLibrary(dir) => self.config.add_library(dir),
-                LibraryRequest::RemoveLibrary(index) => self.config.remove_library(index),
-
-                LibraryRequest::RegisterUndoDirectory(dir) => {
-                    self.register_undo_directory(&dir);
-                }
-                LibraryRequest::UndoRemovedDirectory(dir) => self.undo_removed_directory(dir),
+                LibraryRequest::SetDirectories(dirs) => self.set_directories(dirs),
 
                 LibraryRequest::RenameTag {
                     tag,
@@ -1097,25 +1084,60 @@ impl Library {
         }
     }
 
-    /// Adds all songs from directory `dir` to `self.undo_songs`, so their
-    /// info can be recovered using `LibraryRequest::UndoRemovedDirectory`
-    fn register_undo_directory(&mut self, dir: &PathBuf) {
-        let Err(start_index) = self.songs.find_song(dir) else {
-            unreachable!( /* `dir` is a directory, not a song file */ )
-        };
-        for song in self.songs.iter().skip(start_index) {
-            if !song.path.starts_with(dir) {
-                return;
-            }
-            self.undo_songs.push(Arc::clone(song));
+    /// Sets the library directories to the provided ones
+    pub fn set_directories(&mut self, dirs: Vec<PathBuf>) {
+        if self.config.directories == dirs {
+            return;
         }
+        self.cancel_library_build_blocking(Instant::now());
+
+        let mut old_directories = Vec::new();
+        mem::swap(&mut self.config.directories, &mut old_directories);
+        self.config.directories = dirs;
+        self.config.directories.sort();
+
+        let mut removed_directories = old_directories.clone();
+        let ui_tx = ui_tx();
+        UpdateUI::SetLibraryDirs(self.config.directories_string()).send_with(ui_tx);
+        UpdateUI::Notification(
+            "Library directories have been updated".to_owned(),
+            Some(Box::new((
+                "Undo",
+                Box::new(move || {
+                    // GTK uses an `Fn` closure instead of `FnOnce` for notification buttons
+                    let old_directories = old_directories.clone();
+                    Library::run_library_task(library_tx(), move |this| {
+                        this.undo_set_directories(old_directories);
+                    });
+                }),
+            ))),
+        )
+        .send_with(ui_tx);
+
+        for dir in &self.config.directories {
+            if let Ok(index) = removed_directories.binary_search(dir) {
+                removed_directories.remove(index);
+            }
+        }
+        for dir in &removed_directories {
+            let start_index = self.songs.find_song(dir).unwrap_err();
+            for song in self.songs.iter().skip(start_index) {
+                if !song.path.starts_with(dir) {
+                    return;
+                }
+                self.undo_songs.push(Arc::clone(song));
+            }
+        }
+
+        self.start_library_build(Instant::now());
     }
-    /// Adds all songs from directory `dir` to `self.undo_songs`, so their
-    /// info can be recovered using `LibraryRequest::UndoRemovedDirectory`
-    fn undo_removed_directory(&mut self, dir: PathBuf) {
+    /// Sets the configured directories to `dirs` and restores data from `self.undo_songs`
+    fn undo_set_directories(&mut self, dirs: Vec<PathBuf>) {
         self.cancel_library_build_blocking(Instant::now());
         self.missing_songs.extend(mem::take(&mut self.undo_songs));
-        self.config.add_library(dir);
+        self.config.directories = dirs;
+        UpdateUI::SetLibraryDirs(self.config.directories_string()).send();
+        self.start_library_build(Instant::now());
     }
 
     /// Starts a queue of all songs found within the specified `paths`,

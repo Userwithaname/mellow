@@ -1,26 +1,30 @@
+use core::cell::RefCell;
 use core::sync::atomic::Ordering;
 use std::fs;
 use std::io::{BufReader, Read};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use adw::subclass::prelude::*;
-use gio::prelude::*;
+use adw::{prelude::*, subclass::prelude::*};
+use gio::Cancellable;
 use gtk::CompositeTemplate;
-use gtk::prelude::WidgetExt;
 use gtk::{gio, glib};
 
-use crate::library::{Library, Songs, library_tx, song};
+use crate::library::{Library, LibraryRequest, Songs, library_tx, song};
 use crate::ui::{UpdateUI, Window};
-use crate::util::fs::{songs_file, thumbnails_dir, visit_dirs};
+use crate::util::fs::{music_dir, songs_file, thumbnails_dir, visit_dirs};
 
 #[derive(Default, CompositeTemplate)]
 #[template(file = "library_settings_dialog.ui")]
 pub struct LibrarySettingsDialog {
     #[template_child]
+    directory_list: TemplateChild<gtk::ListBox>,
+    #[template_child]
     enable_backups: TemplateChild<adw::SwitchRow>,
     #[template_child]
     enable_thumbnail_caching: TemplateChild<adw::SwitchRow>,
+
+    directories: RefCell<Vec<String>>,
 }
 
 #[gtk::template_callbacks]
@@ -117,6 +121,88 @@ impl LibrarySettingsDialog {
         });
         UpdateUI::Notification("Reloading all song tags".to_owned(), None).send();
     }
+
+    #[inline]
+    pub fn set_directories(&self, directories: &[String]) {
+        for (index, directory) in directories.iter().enumerate() {
+            self.insert_directory_row(index, directory.to_owned());
+        }
+        let add_directory_button = adw::ButtonRow::builder()
+            .title("Add Directory")
+            .start_icon_name("folder-new-symbolic")
+            .build();
+        add_directory_button.connect_activated({
+            let library_settings = self.to_owned();
+            move |_| library_settings.directory_picker_dialog()
+        });
+        self.directory_list.append(&add_directory_button);
+    }
+
+    fn insert_directory_row(&self, index: usize, directory: String) {
+        let prefix_icon = gtk::Image::builder()
+            .icon_name("folder-symbolic")
+            .margin_top(8)
+            .margin_bottom(8)
+            .build();
+        let directory_row = adw::ActionRow::builder()
+            .title(&directory)
+            .selectable(true)
+            .build();
+        directory_row.add_prefix(&prefix_icon);
+        let remove_button = gtk::Button::builder()
+            .icon_name("window-close-symbolic")
+            .margin_top(8)
+            .margin_bottom(8)
+            .has_tooltip(true)
+            .tooltip_text("Remove") // TODO: Support translations
+            .css_classes(["flat", "circular"])
+            .build();
+        remove_button.connect_clicked({
+            let directory_row = directory_row.clone();
+            let library_settings = self.to_owned();
+            move |_| {
+                let directory = directory_row.title().to_string();
+                library_settings.directory_list.remove(&directory_row);
+                let mut directories = library_settings.directories.borrow_mut();
+                if let Ok(index) = directories.binary_search(&directory) {
+                    directories.remove(index);
+                }
+            }
+        });
+        directory_row.add_suffix(&remove_button);
+        // IDEA: Track changes, not directories
+        self.directories.borrow_mut().insert(index, directory);
+        self.directory_list.insert(&directory_row, index as i32);
+    }
+
+    pub fn directory_picker_dialog(&self) {
+        let filter = gtk::FileFilter::new();
+        filter.add_mime_type("inode/directory");
+        // FIX: Read-only should be selected by default
+        let library_picker = gtk::FileDialog::builder()
+            .modal(true)
+            .default_filter(&filter)
+            .accept_label("Add Library")
+            .initial_folder(&gio::File::for_path(music_dir()))
+            .build();
+
+        let window = self.obj().root().and_downcast::<Window>().unwrap();
+        let library_settings = self.to_owned();
+        library_picker.select_folder(Some(&window), Cancellable::NONE, move |dir| {
+            if let Ok(dir) = dir {
+                let dir_path = dir.path().unwrap();
+                let dir_string = dir_path.into_string().unwrap();
+                let Err(index) = library_settings
+                    .directories
+                    .borrow()
+                    .binary_search(&dir_string)
+                else {
+                    return;
+                };
+                library_settings.insert_directory_row(index, dir_string);
+            }
+        });
+    }
 }
 
 #[glib::object_subclass]
@@ -142,7 +228,13 @@ impl ObjectImpl for LibrarySettingsDialog {
         self.enable_thumbnail_caching
             .set_active(song::ENABLE_THUMBNAIL_CACHE.load(Ordering::Relaxed));
     }
-    fn dispose(&self) {
+}
+
+impl WidgetImpl for LibrarySettingsDialog {
+    fn unmap(&self) {
+        let directories = self.directories.take();
+        LibraryRequest::SetDirectories(directories.into_iter().map(PathBuf::from).collect()).send();
+
         let backup_songs_file = [&songs_file(), "~"].concat();
         let _ = match self.enable_backups.is_active() {
             true if fs::exists(&backup_songs_file).unwrap_or_default() => return,
@@ -151,7 +243,5 @@ impl ObjectImpl for LibrarySettingsDialog {
         };
     }
 }
-
-impl WidgetImpl for LibrarySettingsDialog {}
 impl AdwDialogImpl for LibrarySettingsDialog {}
 impl PreferencesDialogImpl for LibrarySettingsDialog {}
