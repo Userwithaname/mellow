@@ -619,7 +619,7 @@ impl WidgetImpl for Window {
         self.main_player.update_spacing(height - 48);
 
         // TODO: Use `AdwMultiLayoutView` to show the overlay as a sidebar when wide enough:
-        // https://gnome.pages.gitlab.gnome.org/libadwaita/doc/1.4/adaptive-layouts.html#multi-layout-view
+        // https://gnome.pages.gitlab.gnome.org/libadwaita/doc/1-latest/adaptive-layouts.html#multi-layout-view
         // (maybe the sidebar width could also adjust based on window size/ratio?)
     }
 }
