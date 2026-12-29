@@ -61,7 +61,7 @@ pub struct Library {
 
     tasks: Runner,
     pub config: LibraryConfig,
-    rx: mpsc::Receiver<LibraryRequest>,
+    pub rx: mpsc::Receiver<LibraryRequest>, // Public because it is needed for tests
 }
 
 pub trait RatableAndTaggable: Ratable + Taggable {}

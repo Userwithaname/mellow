@@ -3,12 +3,12 @@ mod tests {
     use std::path::PathBuf;
 
     use mellow::init_channels;
-    use mellow::library::{Library, LibraryConfig, library_tx};
+    use mellow::library::{Library, LibraryConfig, LibraryRequest};
     use mellow::ui::UpdateUI;
 
     #[test]
     fn library_directories_config() {
-        // NOTE: This test relies on specific order of UI channel messages
+        // NOTE: This test relies on specific order of channel messages
         // (I don't know how else to test undo functionallity)
 
         let dirs_1 = vec![PathBuf::from("/some/dir"), PathBuf::from("/test")];
@@ -36,13 +36,15 @@ mod tests {
 
         if let UpdateUI::Notification(_, Some(undo)) = ui_rx.recv_blocking().unwrap() {
             (undo.action)();
-            Library::run_library_task(library_tx(), move |library| {
-                assert_eq!(
-                    *library.config.directories(),
-                    dirs_1,
-                    "Undo did not revert directories to `dirs_1`"
-                );
-            });
+            match library.rx.recv().unwrap() {
+                LibraryRequest::RunLibraryTask(undo) => undo(&mut library),
+                _ => panic!("Expected `RunLibraryTask` from the undo action"),
+            }
+            assert_eq!(
+                *library.config.directories(),
+                dirs_1,
+                "Undo did not revert directories to `dirs_1`"
+            );
         } else {
             panic!("Response was not `Notification`");
         }
