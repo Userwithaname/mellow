@@ -18,7 +18,8 @@ Song queue:
 
 Music library:
 
-- IDEA: It might be possible to reduce UI code repetition for songs/albums/artists using proc macros
+- IDEA: It might be possible to reduce UI code repetition for songs/albums/artists using macros
+- IDEA: File deduplication for thumbnails (symlinks)
 
 - [x] Save/load user settings and application state
   - IDEA: Remember filters?
@@ -57,14 +58,15 @@ Settings:
 General:
 
 - [ ] Overlay redesign
-  - [ ] Move the overlay to a sidebar, and either:
-    - Add a button to the main player for opening the overlay and remove the bottom bar, or
-    - Use repsonsive design to switch between a sidebar and bottom sheet based on
-      window width, and keep the overlay on the side if the window is wide enough
-      so no buttons need to be added (and use the current design if not)
-  - [-] Move the settings to a popup window, accessed from a new menu in the overlay header
-    - [x] Apply library directory changes as a single task when the settings window is closed
-- IDEA: File deduplication for thumbnails (symlinks)
+  - [ ] Use `AdwMultiLayoutView` to show the overlay as a sidebar or bottom sheet depending on window width
+  - [-] Move the settings to a popup window (with tabs, for example like Gnome Web (Epiphany))
+    - [ ] 'General' tab for playback/startup/appearance
+    - [ ] 'Library' tab for library settings (done, but make it a tab)
+    - [ ] Add a menu to the overlay header
+      - [ ] Move the volume slider into the menu
+      - [ ] Add menu entries for Preferences/Shortcuts/About
+  - [ ] Add 'Lyrics' to a tab in the overlay (instead of the current 'Settings')
+    - IDEA: Make it useful for songs without lyrics as well, somehow (rating widget, file details, etc)
 
 Other:
 
