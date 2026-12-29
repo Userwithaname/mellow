@@ -5,12 +5,10 @@
 
     <child>
       <object class="AdwPreferencesPage">
-        <property name="hexpand">true</property>
 
         Directories
         <child>
           <object class="AdwPreferencesGroup">
-            <property name="hexpand">true</property>
             <property name="title" translatable="yes">Directories</property>
             <child>
               <object class="GtkListBox" id="directory_list">
@@ -26,7 +24,7 @@
         Library Data
         <child>
           <object class="AdwPreferencesGroup">
-            <property name="hexpand">true</property>
+            <property name="separate-rows">true</property>
             <property name="title" translatable="yes">Library Data</property>
             <child>
               <object class="AdwSwitchRow" id="enable_backups">
@@ -64,7 +62,7 @@
         Cache Management
         <child>
           <object class="AdwPreferencesGroup">
-            <property name="hexpand">true</property>
+            <property name="separate-rows">true</property>
             <property name="title" translatable="yes">Cache Management</property>
             <child>
               <object class="AdwSwitchRow" id="enable_thumbnail_caching">

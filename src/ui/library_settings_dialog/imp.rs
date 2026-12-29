@@ -129,7 +129,7 @@ impl LibrarySettingsDialog {
         }
         let add_directory_button = adw::ButtonRow::builder()
             .title("Add Directory")
-            .start_icon_name("folder-new-symbolic")
+            .start_icon_name("list-add-symbolic")
             .build();
         add_directory_button.connect_activated({
             let library_settings = self.to_owned();
@@ -150,7 +150,7 @@ impl LibrarySettingsDialog {
             .build();
         directory_row.add_prefix(&prefix_icon);
         let remove_button = gtk::Button::builder()
-            .icon_name("window-close-symbolic")
+            .icon_name("edit-delete-symbolic")
             .margin_top(8)
             .margin_bottom(8)
             .has_tooltip(true)

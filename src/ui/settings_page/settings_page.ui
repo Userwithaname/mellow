@@ -6,9 +6,7 @@
     Playback settings
     <child>
       <object class="AdwPreferencesGroup">
-        <property name="hexpand">true</property>
         <property name="title" translatable="yes">Playback</property>
-
         <child>
           <object class="AdwPreferencesRow">
             <child>
@@ -39,7 +37,6 @@
             </child>
           </object>
         </child>
-
         <child>
           <object class="AdwSwitchRow" id="gapless">
             <signal name="notify::active" handler="handle_gapless_switch" swapped="true"/>
@@ -48,7 +45,6 @@
             <property name="active">true</property>
           </object>
         </child>
-
         <child>
           <object class="AdwSwitchRow" id="play_in_background">
             <property name="title" translatable="yes">Background Playback</property>
@@ -56,14 +52,12 @@
             <property name="active">false</property>
           </object>
         </child>
-
       </object>
     </child>
 
     Library settings
     <child>
       <object class="AdwPreferencesGroup">
-        <property name="hexpand">true</property>
         <property name="title" translatable="yes">Library</property>
         <child type="header-suffix">
           <object class="GtkBox">
@@ -94,9 +88,7 @@
     Appearance settings
     <child>
       <object class="AdwPreferencesGroup">
-        <property name="hexpand">true</property>
         <property name="title" translatable="yes">Appearance</property>
-
         <child>
           <object class="AdwSwitchRow" id="adaptive_colors">
             <signal name="notify::active" handler="handle_adaptive_colors_switch" swapped="true"/>
@@ -105,7 +97,6 @@
             <property name="active">true</property>
           </object>
         </child>
-
         <child>
           <object class="AdwComboRow" id="color_scheme">
             <signal name="notify::selected-item" handler="handle_theme_dropdown" swapped="true"/>
@@ -122,16 +113,13 @@
             </property>
           </object>
         </child>
-
       </object>
     </child>
 
     Startup settings
     <child>
       <object class="AdwPreferencesGroup">
-        <property name="hexpand">true</property>
         <property name="title" translatable="yes">Startup</property>
-
         <child>
           <object class="AdwExpanderRow" id="remember_queue_row">
             <signal name="notify::expanded" handler="handle_select_remember_queue" swapped="true"/>
@@ -238,9 +226,7 @@
     Info
     <child>
       <object class="AdwPreferencesGroup">
-        <property name="hexpand">true</property>
         <property name="title" translatable="yes">Info</property>
-
         <child>
           <object class="AdwActionRow">
             <property name="activatable">true</property>
