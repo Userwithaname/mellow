@@ -62,6 +62,10 @@ pub struct Library {
     tasks: Runner,
     pub config: LibraryConfig,
     pub rx: mpsc::Receiver<LibraryRequest>, // Public because it is needed for tests
+
+    /// A channel for running library tasks without waiting in the main channel queue
+    priority_tx: mpsc::Sender<LibraryTask>,
+    priority_rx: mpsc::Receiver<LibraryTask>,
 }
 
 pub trait RatableAndTaggable: Ratable + Taggable {}
@@ -271,6 +275,9 @@ pub enum LibraryRequest {
 
     /// Cleanly shuts down the library and thread pool, and writes the configuration data to disk
     Uninit,
+
+    /// Used to signal that there are pending priority tasks (should not be uesd externally)
+    CheckPriorityQueue,
 }
 impl LibraryRequest {
     /// Sends the `LibraryRequest` variant through the library channel
@@ -293,6 +300,7 @@ impl Library {
     #[inline]
     #[must_use]
     pub fn init(config: LibraryConfig, library_rx: mpsc::Receiver<LibraryRequest>) -> Library {
+        let (priority_tx, priority_rx) = mpsc::channel();
         Library {
             songs: cfg_select! {
                 not(test) => Library::deserialize_songs(&songs_file()),
@@ -320,6 +328,9 @@ impl Library {
             ),
             config,
             rx: library_rx,
+
+            priority_tx,
+            priority_rx,
         }
     }
 
@@ -376,6 +387,13 @@ impl Library {
                     }
                     self.run_on_build_stopped(Box::new(|_| LibraryRequest::Uninit.send()));
                 }
+
+                LibraryRequest::CheckPriorityQueue => (),
+            }
+
+            // Process the priority queue after every `LibraryRequest`
+            while let Ok(task) = self.priority_rx.try_recv() {
+                task(&mut self);
             }
         }
     }
@@ -432,7 +450,10 @@ impl Library {
             let check = self.check_moved;
             let config = self.config.clone();
             let n_workers = self.tasks.num_workers();
-            move || match Library::create_connections(songs, missing, check, &config, n_workers) {
+            let p_tx = self.priority_tx.clone();
+            move || match Library::create_connections(
+                songs, missing, check, &config, n_workers, &p_tx,
+            ) {
                 Ok(()) => (),
                 Err(e) => eprintln!("`Library::create_connections`: {e}"),
             }
@@ -455,18 +476,17 @@ impl Library {
         check_moved: &Mutex<Songs>,
         config: &LibraryConfig,
         num_workers: usize,
+        priority_tx: &mpsc::Sender<LibraryTask>,
     ) -> Result<(), String> {
         Library::validate_songs(&mut songs, &mut missing, check_moved, config);
 
         let ui_tx = ui_tx();
         let library_tx = library_tx();
 
-        // FIX: It is possible to start a new rebuild while library tasks are still waiting in queue
-        // (they wait in the same channel queue as everything else, so cancellation is unreliable)
-
         let times_task = Arc::new(Mutex::new(()));
-        Library::run_library_task(library_tx, {
+        Library::run_priority_task(priority_tx, library_tx, {
             let songs = songs.clone();
+            let priority_tx = priority_tx.clone();
             let times_task = Arc::clone(&times_task);
             move |library| {
                 library.set_missing_songs(missing);
@@ -484,7 +504,7 @@ impl Library {
                     library_tx,
                     Box::new(move || {
                         let times_task_lock = times_task.lock();
-                        if Library::check_modification_times(&songs) {
+                        if Library::check_modification_times(&songs, &priority_tx) {
                             return; // `check_modification_times` starts another rebuild
                         }
                         drop(times_task_lock);
@@ -594,7 +614,7 @@ impl Library {
         println!("Merged moved file entries");
 
         let state = STATE.load(atomic::Ordering::Acquire);
-        Library::run_library_task(library_tx, move |library| {
+        Library::run_priority_task(priority_tx, library_tx, move |library| {
             if state != STATE_CANCEL {
                 library.set_artists(artists);
                 library.set_albums(albums);
@@ -642,7 +662,7 @@ impl Library {
     /// Returns `true` if modification times have changed or if checking was cancelled
     #[inline]
     #[must_use]
-    fn check_modification_times(songs: &Songs) -> bool {
+    fn check_modification_times(songs: &Songs, priority_tx: &mpsc::Sender<LibraryTask>) -> bool {
         #[cfg(feature = "verbose-logs")]
         println!("Checking modification times");
 
@@ -673,7 +693,7 @@ impl Library {
 
         // If files were modified, queue another rebuild so the new info gets loaded
         if needs_rebuild && STATE.swap(STATE_CANCEL, atomic::Ordering::Release) != STATE_CANCEL {
-            Library::run_library_task(library_tx(), |library| {
+            Library::run_priority_task(priority_tx, library_tx(), |library| {
                 library.cancel_library_build_blocking(Instant::now());
                 UpdateUI::Progress(Some(0.0)).send();
                 println!("Rebuilding because files were modified");
@@ -1008,6 +1028,18 @@ impl Library {
         if let Err(e) = library_tx.send(LibraryRequest::RunLibraryTask(task.into())) {
             cold_expression! { eprintln!("Could not run library task: {e}") };
         }
+    }
+
+    #[inline]
+    fn run_priority_task<T>(
+        priority_tx: &mpsc::Sender<LibraryTask>,
+        library_tx: &mpsc::Sender<LibraryRequest>,
+        task: T,
+    ) where
+        T: FnOnce(&mut Library) + Into<Box<T>> + Send + 'static,
+    {
+        let _ = priority_tx.send(task.into());
+        let _ = library_tx.send(LibraryRequest::CheckPriorityQueue);
     }
 
     /// Returns all songs known to the library
