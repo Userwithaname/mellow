@@ -225,8 +225,9 @@ impl ObjectImpl for LibrarySettingsDialog {
     }
 }
 
-impl WidgetImpl for LibrarySettingsDialog {
-    fn unmap(&self) {
+impl WidgetImpl for LibrarySettingsDialog {}
+impl AdwDialogImpl for LibrarySettingsDialog {
+    fn closed(&self) {
         let directories = self.directories.take();
         LibraryRequest::SetDirectories(directories.into_iter().map(PathBuf::from).collect()).send();
 
@@ -238,5 +239,4 @@ impl WidgetImpl for LibrarySettingsDialog {
         };
     }
 }
-impl AdwDialogImpl for LibrarySettingsDialog {}
 impl PreferencesDialogImpl for LibrarySettingsDialog {}

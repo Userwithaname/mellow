@@ -461,6 +461,9 @@ impl Library {
         let ui_tx = ui_tx();
         let library_tx = library_tx();
 
+        // FIX: It is possible to start a new rebuild while library tasks are still waiting in queue
+        // (they wait in the same channel queue as everything else, so cancellation is unreliable)
+
         let times_task = Arc::new(Mutex::new(()));
         Library::run_library_task(library_tx, {
             let songs = songs.clone();
@@ -481,7 +484,9 @@ impl Library {
                     library_tx,
                     Box::new(move || {
                         let times_task_lock = times_task.lock();
-                        Library::check_modification_times(&songs);
+                        if Library::check_modification_times(&songs) {
+                            return; // `check_modification_times` starts another rebuild
+                        }
                         drop(times_task_lock);
 
                         thread::sleep(Duration::from_millis(100));
@@ -633,8 +638,11 @@ impl Library {
     }
 
     /// Checks the file modification times and requests a rebuild if any of them have changed
+    ///
+    /// Returns `true` if modification times have changed or if checking was cancelled
     #[inline]
-    fn check_modification_times(songs: &Songs) {
+    #[must_use]
+    fn check_modification_times(songs: &Songs) -> bool {
         #[cfg(feature = "verbose-logs")]
         println!("Checking modification times");
 
@@ -642,7 +650,7 @@ impl Library {
 
         for song in songs {
             if STATE.load(atomic::Ordering::Relaxed) == STATE_CANCEL {
-                return;
+                return true;
             }
 
             let known_modification_time = song.known_modification_time();
@@ -676,6 +684,8 @@ impl Library {
             #[cfg(feature = "verbose-logs")]
             println!("Modification times were checked - nothing to do");
         }
+
+        needs_rebuild
     }
 
     /// Loads song info from `songs` in the background by even distributing them
@@ -1133,7 +1143,7 @@ impl Library {
             let start_index = self.songs.find_song(dir).unwrap_err();
             for song in self.songs.iter().skip(start_index) {
                 if !song.path.starts_with(dir) {
-                    return;
+                    continue;
                 }
                 self.undo_songs.push(Arc::clone(song));
             }
