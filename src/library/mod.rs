@@ -415,6 +415,8 @@ impl Library {
             "`STATE` should be set to `STATE_BUSY` ({STATE_BUSY}) before calling `discover_files`"
         );
 
+        UpdateUI::Progress(Some(0.0)).send();
+
         #[cfg(any(feature = "event-timers", feature = "verbose-logs"))]
         {
             // Some time is spent before first call - updating so `event-timers` shows accurate info
@@ -435,7 +437,8 @@ impl Library {
         }
 
         if STATE.load(atomic::Ordering::Acquire) == STATE_CANCEL {
-            return;
+            UpdateUI::Progress(None).send();
+            return cold_path();
         }
 
         #[cfg(any(feature = "event-timers", feature = "verbose-logs"))]
