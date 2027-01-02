@@ -188,8 +188,11 @@ impl LibrarySettingsDialog {
 
         let window = self.obj().root().and_downcast::<Window>().unwrap();
         let library_settings = self.to_owned();
-        library_picker.select_folder(Some(&window), Cancellable::NONE, move |dir| {
-            if let Ok(dir) = dir {
+        library_picker.select_multiple_folders(Some(&window), Cancellable::NONE, move |dirs| {
+            let Ok(dirs) = dirs else { return };
+            let dirs_len = dirs.n_items();
+            for i in 0..dirs_len {
+                let dir = dirs.item(i).and_downcast::<gio::File>().unwrap();
                 let dir = dir.path().unwrap().into_string().unwrap();
                 let Err(index) = library_settings.directories.borrow().binary_search(&dir) else {
                     return;
